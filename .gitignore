@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Runtime data (incidents, council runs)
+data/
+
+# codx-junior workspace metadata (machine-local)
+.codx/
+
+# Local secrets and environment
+.env
+.env.local
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/
+*.swp

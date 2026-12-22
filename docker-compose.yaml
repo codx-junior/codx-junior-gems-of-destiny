@@ -1,0 +1,52 @@
+# Gems of Destiny — codx-junior workspace
+#
+# Deploy:  docker compose up -d --build
+# URL:     https://${CODX_JUNIOR_DOMAIN}/gems-of-destiny/
+#
+# The app is a self-contained FastAPI + vanilla-JS service. Traefik discovers
+# it through the codx-junior labels below, strips the /gems-of-destiny prefix,
+# and adds a trailing slash so relative assets always resolve.
+services:
+  web:
+    build:
+      context: .
+    image: gems-of-destiny:local
+    container_name: gems-of-destiny
+    restart: unless-stopped
+    environment:
+      GEMS_DATA_DIR: /data
+      GEMS_DEMO_DELAY_MS: ${GEMS_DEMO_DELAY_MS:-900}
+      GEMS_REQUEST_TIMEOUT_S: ${GEMS_REQUEST_TIMEOUT_S:-45}
+      # Optional live providers. Empty values leave the corresponding gem in
+      # drill mode; never commit real keys to this file.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    volumes:
+      - gems-data:/data
+    labels:
+      - codx.local=true
+      - traefik.enable=true
+      - traefik.docker.network=codx-junior-internal
+      - traefik.http.routers.gems-of-destiny.entrypoints=web
+      - traefik.http.routers.gems-of-destiny.rule=Host(`${CODX_JUNIOR_DOMAIN:-dev.codx-junior.ai}`) && PathPrefix(`/gems-of-destiny`)
+      - traefik.http.routers.gems-of-destiny.priority=100000
+      - traefik.http.routers.gems-of-destiny.middlewares=gems-of-destiny-slash,gems-of-destiny-strip
+      - traefik.http.middlewares.gems-of-destiny-strip.stripprefix.prefixes=/gems-of-destiny
+      - traefik.http.middlewares.gems-of-destiny-slash.redirectregex.regex=^(https?://[^/]+/gems-of-destiny)$$
+      - traefik.http.middlewares.gems-of-destiny-slash.redirectregex.replacement=$${1}/
+      - traefik.http.services.gems-of-destiny.loadbalancer.server.port=8080
+    networks:
+      - default
+      - codx-junior-internal
+
+volumes:
+  gems-data:
+
+networks:
+  codx-junior-internal:
+    external: true
