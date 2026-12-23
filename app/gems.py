@@ -1,8 +1,10 @@
 """The seven gems: the fixed roster of models that make up the council.
 
-Each gem pairs one model family with one security lens. All seven are consulted
-for every incident; the router only decides how much influence each expert
-carries in the final fusion.
+Each gem pairs one model family with one security lens and one broader council
+lens. All seven are consulted for every incident; the router only decides how
+much influence each expert carries in the final fusion. Open questions use the
+same seven models as a coalition: every gem offers its best knowledge, reads
+the other offers, and helps refine one shared plan.
 """
 
 from __future__ import annotations
@@ -47,6 +49,9 @@ class Gem:
     lens: str
     specialty: str
     tagline: str
+    general_role: str
+    general_specialty: str
+    general_tagline: str
     color: str
     color_deep: str
     capabilities: Mapping[str, float]
@@ -89,6 +94,9 @@ class Gem:
             "lens": self.lens,
             "specialty": self.specialty,
             "tagline": self.tagline,
+            "general_role": self.general_role,
+            "general_specialty": self.general_specialty,
+            "general_tagline": self.general_tagline,
             "color": self.color,
             "color_deep": self.color_deep,
             "capabilities": dict(self.capabilities),
@@ -112,6 +120,9 @@ GEMS: tuple[Gem, ...] = (
         lens="strategy",
         specialty="Decision-grade synthesis and attack-chain reasoning",
         tagline="Cuts through noise, names the most probable attack path, and owns the call.",
+        general_role="Strategy Lead",
+        general_specialty="First-principles framing, options, and decision criteria",
+        general_tagline="Clarifies what a good answer must achieve and finds the through-line.",
         color="#e6f8ff",
         color_deep="#69d4ff",
         capabilities={
@@ -138,6 +149,9 @@ GEMS: tuple[Gem, ...] = (
         lens="ir",
         specialty="Incident response, policy, and reversible containment",
         tagline="Turns analysis into calm, proportionate action with guardrails intact.",
+        general_role="Risk & Governance Partner",
+        general_specialty="Trade-offs, feasibility, safeguards, and second-order effects",
+        general_tagline="Makes the plan safe to ship and honest about what it costs.",
         color="#9dbcff",
         color_deep="#3f72ff",
         capabilities={
@@ -164,6 +178,9 @@ GEMS: tuple[Gem, ...] = (
         lens="osint",
         specialty="External exposure, identity correlation, and supply chain",
         tagline="Sees the infrastructure and relationships the alert does not show.",
+        general_role="Research & Context Analyst",
+        general_specialty="Evidence, prior art, and context from many fields",
+        general_tagline="Brings outside knowledge and examples so the council reasons from facts, not vibes.",
         color="#8bffd0",
         color_deep="#13c98a",
         capabilities={
@@ -190,6 +207,9 @@ GEMS: tuple[Gem, ...] = (
         lens="code",
         specialty="Payload, code, and vulnerability analysis",
         tagline="Reads the artifact, not just the alert, and separates likely from proven.",
+        general_role="Builder & Technical Architect",
+        general_specialty="Engineering, tools, and how to make the idea real",
+        general_tagline="Turns the idea into a concrete design, prototype, or implementation path.",
         color="#ff9aae",
         color_deep="#ff3d67",
         capabilities={
@@ -216,6 +236,9 @@ GEMS: tuple[Gem, ...] = (
         lens="network",
         specialty="Telemetry, beaconing, and lateral movement",
         tagline="Follows the packets and finds the quiet connections between events.",
+        general_role="Operator & Delivery Lead",
+        general_specialty="Sequencing, ownership, measurement, and follow-through",
+        general_tagline="Turns a good direction into steps, owners, and signals to watch.",
         color="#ffe19a",
         color_deep="#ffb31f",
         capabilities={
@@ -242,6 +265,9 @@ GEMS: tuple[Gem, ...] = (
         lens="adversary",
         specialty="Adversary tradecraft and likely next moves",
         tagline="Thinks like the attacker so the defense can move first.",
+        general_role="Red-Team & Alternative Thinker",
+        general_specialty="Assumptions, failure modes, and overlooked alternatives",
+        general_tagline="Stress-tests the coalition's thinking without trying to win the argument.",
         color="#d1b3ff",
         color_deep="#9a63ff",
         capabilities={
@@ -268,6 +294,9 @@ GEMS: tuple[Gem, ...] = (
         lens="privacy",
         specialty="Data sensitivity, evidence handling, and local inference",
         tagline="Guards the data while the others chase the threat.",
+        general_role="People & Stewardship Advocate",
+        general_specialty="Human impact, ethics, accessibility, and privacy",
+        general_tagline="Keeps the people affected by the decision in the room.",
         color="#ffc7ee",
         color_deep="#ff77d1",
         capabilities={
@@ -287,4 +316,3 @@ GEMS_BY_ID: dict[str, Gem] = {gem.id: gem for gem in GEMS}
 
 def configured_count(env: Mapping[str, str] | None = None) -> int:
     return sum(1 for gem in GEMS if gem.configured(env))
-

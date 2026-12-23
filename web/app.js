@@ -29,9 +29,12 @@
   const SENSITIVITIES = ["low", "medium", "high"];
   const STATUSES = ["open", "triaging", "contained", "closed"];
   const PRIORITY_LABELS = { immediate: "Immediate", high: "High", medium: "Medium", low: "Low" };
+  const PHASE_CLASS = { now: "immediate", next: "high", later: "medium", consider: "low" };
   const VIEW_META = {
     overview: { eyebrow: "Command deck", title: "Overview", nav: "overview" },
     council: { eyebrow: "Council chamber", title: "Convene the council", nav: "council" },
+    deliberate: { eyebrow: "Open council", title: "Bring any question", nav: "deliberate" },
+    deliberation: { eyebrow: "Coalition plan", title: "Coalition plan", nav: "deliberate" },
     incidents: { eyebrow: "Incident queue", title: "Incident queue", nav: "incidents" },
     gems: { eyebrow: "Specialists", title: "The seven gems", nav: "gems" },
     run: { eyebrow: "Council record", title: "Verdict", nav: "council" },
@@ -46,14 +49,22 @@
     incidents: [],
     runs: [],
     samples: [],
+    coalitionMeta: { domains: [], intents: [], phases: {}, samples: [] },
+    deliberations: [],
+    coalitionRuns: [],
     incidentFilter: "all",
     incidentSearch: "",
     expandedIncident: null,
     councilDraft: null,
     councilSubmitting: false,
+    deliberationDraft: null,
+    deliberationSubmitting: false,
     run: null,
     runLoading: false,
     runError: null,
+    deliberationRun: null,
+    deliberationRunLoading: false,
+    deliberationRunError: null,
   };
 
   /* ── tiny DOM and formatting helpers ──────────────────────────────────── */
@@ -80,6 +91,11 @@
   const pct = (value, fallback = 0) => {
     const number = Number(value);
     return Math.round((Number.isFinite(number) ? number : fallback) * 100);
+  };
+
+  const clip = (value, max = 180) => {
+    const text = String(value ?? "");
+    return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
   };
 
   const modeMeta = {
@@ -168,6 +184,23 @@
     return `<div class="ring" style="--value:${safePercent.toFixed(1)};--ring-color:${esc(color)}" role="img" aria-label="${esc(label)} ${Math.round(safePercent)} percent"><span class="ring-inner"><strong>${Math.round(safePercent)}%</strong><small>${esc(label)}</small></span></div>`;
   }
 
+  function domainLabel(id) {
+    return state.coalitionMeta.domains?.find((item) => item.id === id)?.label || cap(String(id || "other").replace(/-/g, " "));
+  }
+
+  function intentLabel(id) {
+    return state.coalitionMeta.intents?.find((item) => item.id === id)?.label || cap(id || "decide");
+  }
+
+  function phaseLabels() {
+    return state.coalitionMeta.phases || { now: "Now", next: "Next", later: "Later", consider: "Consider" };
+  }
+
+  function phaseBadge(phase, label) {
+    const phaseId = phaseLabels()[phase] ? phase : "now";
+    return `<span class="priority priority-${PHASE_CLASS[phaseId] || "medium"}">${esc(label || phaseLabels()[phaseId])}</span>`;
+  }
+
   function indicatorChip(indicator) {
     const verdict = String(indicator?.verdict || "unknown").toLowerCase();
     return `<span class="indicator-chip"><b>${esc(indicator?.type || "other")}</b>${esc(indicator?.value || "")}${verdict !== "unknown" ? ` · ${esc(verdict)}` : ""}</span>`;
@@ -229,12 +262,15 @@
   }
 
   async function refreshCore() {
-    const [overviewRes, incidentsRes, runsRes, gemsRes, samplesRes] = await Promise.all([
+    const [overviewRes, incidentsRes, runsRes, gemsRes, samplesRes, metaRes, deliberationsRes, coalitionRunsRes] = await Promise.all([
       api("overview"),
       api("incidents"),
       api("runs?limit=100"),
       api("gems"),
       api("samples"),
+      api("coalition-meta"),
+      api("deliberations"),
+      api("coalition-runs?limit=100"),
     ]);
     state.overview = overviewRes;
     state.incidents = incidentsRes.incidents || [];
@@ -242,6 +278,9 @@
     state.gems = gemsRes.gems || [];
     state.capabilityLabels = gemsRes.capability_labels || {};
     state.samples = samplesRes.samples || [];
+    state.coalitionMeta = metaRes;
+    state.deliberations = deliberationsRes.deliberations || [];
+    state.coalitionRuns = coalitionRunsRes.runs || [];
     updateChrome();
   }
 
@@ -297,7 +336,7 @@
     if (eyebrow) eyebrow.textContent = meta.eyebrow;
     document.title = `${meta.title} — Gems of Destiny`;
     const cta = $(".topbar-cta");
-    if (cta) cta.hidden = route.name === "council";
+    if (cta) cta.hidden = ["council", "deliberate", "deliberation"].includes(route.name);
   }
 
   function closeSidebar() {
@@ -322,7 +361,7 @@
   function handleRoute() {
     if (!state.booted) return;
     const route = parseRoute();
-    if (!VIEW_META[route.name] || (route.name === "run" && !route.id)) {
+    if (!VIEW_META[route.name] || (["run", "deliberation"].includes(route.name) && !route.id)) {
       window.location.replace("#/overview");
       return;
     }
@@ -333,9 +372,11 @@
     showView(route.name);
     if (route.name === "overview") renderOverview();
     if (route.name === "council") renderCouncil(route);
+    if (route.name === "deliberate") renderDeliberate(route);
     if (route.name === "incidents") renderIncidents();
     if (route.name === "gems") renderGems();
     if (route.name === "run") loadRun(route.id);
+    if (route.name === "deliberation") loadDeliberationRun(route.id);
     window.scrollTo(0, 0);
   }
 
@@ -379,6 +420,11 @@
         label: "Council sessions",
         value: formatCount(stats.council_runs ?? state.runs.length),
         note: state.runs[0] ? `Last verdict ${formatTimeAgo(state.runs[0].created_at)}` : "No verdicts yet",
+      },
+      {
+        label: "Coalition topics",
+        value: formatCount(stats.deliberation_topics ?? state.deliberations.length),
+        note: `${formatCount(stats.coalition_runs ?? state.coalitionRuns.length)} plans · ${formatCount(stats.open_deliberations ?? 0)} open`,
       },
       {
         label: "Avg consensus",
@@ -427,11 +473,19 @@
       ? recent.map(renderRunRow).join("")
       : emptyState("No council sessions yet", "Convene the seven gems on an incident and the verdict will be recorded here.");
 
+    const recentDeliberations = (state.overview?.recent_deliberations || state.coalitionRuns).slice(0, 4);
+    const deliberationsSlot = $("#recent-deliberations");
+    if (deliberationsSlot) {
+      deliberationsSlot.innerHTML = recentDeliberations.length
+        ? recentDeliberations.map(renderDeliberationRow).join("")
+        : emptyState("No coalition plans yet", "Bring any question to the open council. All seven gems will work on one shared approach.");
+    }
+
     $("#roster-list").innerHTML = state.gems
       .map(
         (gem) => `<div class="roster-row">
           <span class="roster-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
-          <div class="roster-info"><div class="roster-name">${esc(gem.name)}</div><div class="roster-role">${esc(gem.role)}</div></div>
+          <div class="roster-info"><div class="roster-name">${esc(gem.name)}</div><div class="roster-role">${esc(gem.general_role || gem.role)}</div></div>
           <span class="roster-mode ${gem.configured ? "live" : ""}">${gem.configured ? "Live" : "Drill"}</span>
         </div>`,
       )
@@ -451,6 +505,22 @@
         <div class="run-meta"><span>${esc(run.kind_label || KIND_LABELS[run.incident_kind] || "Signal")}</span><span>${esc(formatTimeAgo(run.created_at))}</span><span>${esc(cap(run.severity || "medium"))}</span></div>
       </div>
       <div class="run-side">${modeBadge(mode)}${consensusBar(run.consensus)}</div>
+    </a>`;
+  }
+
+  function renderDeliberationRow(run) {
+    const title = run.topic_title || "Open question";
+    const headline = run.headline || "Coalition plan";
+    const mode = run.mode || "demo";
+    const gem = state.gems[0] || { color: "#c8dcff", color_deep: "#8fb1ff" };
+    return `<a class="run-row deliberation-row" href="#/deliberation/${encodeURIComponent(run.id)}">
+      <span class="mini-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <div class="run-main">
+        <div class="run-title">${esc(title)}</div>
+        <div class="run-verdict">${esc(clip(headline, 150))}</div>
+        <div class="run-meta"><span>${esc(run.domain_label || domainLabel(run.domain))}</span><span>${esc(run.contributors ?? 7)} contributors · ${esc(run.round2_contributions ?? 7)} second-round additions</span><span>${esc(formatTimeAgo(run.created_at))}</span></div>
+      </div>
+      <div class="run-side">${modeBadge(mode)}<span class="badge">${esc(run.step_count ?? 0)} moves</span></div>
     </a>`;
   }
 
@@ -488,13 +558,25 @@
             <span class="gem-orb" aria-hidden="true"><span class="gem-facet"></span></span>
             <div class="gem-card-title">
               <h2 class="gem-name">${esc(gem.name)}</h2>
-              <div class="gem-role">${esc(gem.role)}</div>
               <div class="gem-model">${esc(gem.provider_label)} · ${esc(gem.model)}</div>
             </div>
           </div>
-          <p class="gem-specialty">${esc(gem.specialty)}</p>
-          <p class="gem-tagline">“${esc(gem.tagline)}”</p>
-          <div class="gem-caps" aria-label="Capability weights for ${esc(gem.name)}">${capRows}</div>
+          <div class="gem-lenses">
+            <div class="gem-lens-block">
+              <span class="gem-lens-label">Security council</span>
+              <div class="gem-role">${esc(gem.role)}</div>
+              <p class="gem-specialty">${esc(gem.specialty)}</p>
+              <p class="gem-tagline">“${esc(gem.tagline)}”</p>
+            </div>
+            <div class="gem-lens-block">
+              <span class="gem-lens-label">Open council</span>
+              <div class="gem-role">${esc(gem.general_role)}</div>
+              <p class="gem-specialty">${esc(gem.general_specialty)}</p>
+              <p class="gem-tagline">“${esc(gem.general_tagline)}”</p>
+            </div>
+          </div>
+          <span class="eyebrow">Security focus weights</span>
+          <div class="gem-caps" aria-label="Security focus weights for ${esc(gem.name)}">${capRows}</div>
           <div class="gem-card-foot">${modeBadge(gem.configured ? "live" : "demo")}<span class="model-chip">${esc(gem.configured ? "Provider key detected" : `Set ${gem.api_key_env} to go live`)}</span></div>
         </article>`;
       })
@@ -639,28 +721,36 @@
 
   let overlayTimer = null;
 
-  function showCouncilOverlay(incidentTitle, mode) {
+  function showCouncilOverlay(incidentTitle, mode, variant = "security") {
     const overlay = $("#council-overlay");
+    const isCoalition = variant === "coalition";
     const modeText =
       mode === "demo"
         ? "Drill-only session · no external providers"
         : "Best available · live where configured, drill elsewhere";
     overlay.innerHTML = `<div class="overlay-card">
       <div class="overlay-orbit" id="overlay-orbit" aria-hidden="true"></div>
-      <h2 class="overlay-title">The council is <em>deliberating.</em></h2>
+      <h2 class="overlay-title">${isCoalition ? "The coalition is <em>building.</em>" : "The council is <em>deliberating.</em>"}</h2>
       <p class="overlay-status" id="overlay-status"></p>
       <div class="overlay-bar" aria-hidden="true"><span></span></div>
       <p class="overlay-hint">${esc(modeText)} · ${esc(incidentTitle)}</p>
     </div>`;
     overlay.hidden = false;
     document.body.style.overflow = "hidden";
-    renderOrbit($("#overlay-orbit"), state.gems, "Weighing", "Verdict");
-    const messages = [
-      "Routing the signal across seven lenses…",
-      "Every gem is testing the evidence through its own specialty…",
-      "The fusion core is weighing agreement and preserving dissent…",
-      "Writing the playbook and sealing the record…",
-    ];
+    renderOrbit($("#overlay-orbit"), state.gems, ...(isCoalition ? ["Building", "Plan"] : ["Weighing", "Verdict"]));
+    const messages = isCoalition
+      ? [
+          "Seven gems are preparing their best offers…",
+          "Everyone is reading the whole council now…",
+          "The second round is adding, combining, and sharpening…",
+          "The fusion core is weaving one shared plan…",
+        ]
+      : [
+          "Routing the signal across seven lenses…",
+          "Every gem is testing the evidence through its own specialty…",
+          "The fusion core is weighing agreement and preserving dissent…",
+          "Writing the playbook and sealing the record…",
+        ];
     let index = 0;
     const status = $("#overlay-status");
     if (status) status.textContent = messages[0];
@@ -735,6 +825,206 @@
     } finally {
       state.councilSubmitting = false;
       const currentButton = $("#council-submit");
+      if (currentButton) currentButton.disabled = false;
+    }
+  }
+
+  /* ── open council: form, history and coalition submissions ───────────── */
+
+  function labelsFrom(entries) {
+    return Object.fromEntries((entries || []).map((item) => [item.id, item.label]));
+  }
+
+  function renderDeliberationHistory() {
+    const slot = $("#deliberation-history");
+    if (!slot) return;
+    const topics = state.deliberations.slice(0, 6);
+    slot.innerHTML = topics.length
+      ? topics
+          .map((topic) => {
+            const latest = topic.latest_run;
+            const target = latest
+              ? `#/deliberation/${encodeURIComponent(latest.id)}`
+              : `#/deliberate/${encodeURIComponent(topic.id)}`;
+            const meta = latest
+              ? `${latest.contributors ?? 7} contributors · ${formatTimeAgo(latest.created_at)}`
+              : "Open · not convened yet";
+            return `<a class="history-row" href="${target}">
+              <span class="history-dot"></span>
+              <span class="history-main"><strong>${esc(topic.title)}</strong><small>${esc(labelsFrom(state.coalitionMeta.domains)[topic.domain] || domainLabel(topic.domain))} · ${esc(meta)}</small></span>
+              <span class="history-arrow" aria-hidden="true">→</span>
+            </a>`;
+          })
+          .join("")
+      : `<p class="panel-hint">No questions yet. Bring the first one.</p>`;
+  }
+
+  function renderDeliberate(route) {
+    const slot = $("#deliberate-form-slot");
+    const existing = route.id ? state.deliberations.find((item) => item.id === route.id) : null;
+    if (route.id && !existing) {
+      slot.innerHTML = emptyState("Question not found", "It may have been removed, or the link is incorrect. Start a new question instead.");
+      renderDeliberationHistory();
+      return;
+    }
+    const data = existing || state.deliberationDraft || {
+      title: "",
+      domain: "other",
+      intent: "decide",
+      question: "",
+      context: "",
+    };
+    if (!existing) state.deliberationDraft = null;
+    const disabled = existing ? "disabled" : "";
+    const liveCount = state.gems.filter((gem) => gem.configured).length;
+    const total = state.gems.length || 7;
+    const domains = labelsFrom(state.coalitionMeta.domains);
+    const intents = labelsFrom(state.coalitionMeta.intents);
+    const readonly = existing
+      ? `<div class="readonly-banner"><span class="status-dot"></span><span><strong>Existing question · ${esc(existing.id)}</strong> — the wording is read-only here. Choose a mode and reconvene the coalition, or start a new question from the Open council page.</span></div>`
+      : "";
+    slot.innerHTML = `
+      <div class="form-intro">
+        <div>
+          <span class="eyebrow">${existing ? "Reconvene" : "Question setup"}</span>
+          <h2>${existing ? "Bring this question back to the coalition" : "What should the council work through?"}</h2>
+          <p>${existing ? "The same question will go through both rounds again, with fresh contributions." : "Seven gems will make independent offers, read each other's thinking, and refine one shared plan. The more context you give, the less they have to guess."}</p>
+        </div>
+      </div>
+      ${readonly}
+      <form id="deliberate-form" class="council-form" data-existing="${existing ? "true" : "false"}" novalidate>
+        <div class="form-grid">
+          <div class="field span-2">
+            <label for="topic-title">Topic or question in one line</label>
+            <input class="input" id="topic-title" name="title" type="text" maxlength="160" minlength="3" required placeholder="e.g. Should we rewrite the billing service or refactor it?" value="${esc(data.title)}" ${disabled} />
+          </div>
+          <div class="field">
+            <label for="topic-intent">What kind of help?</label>
+            <select class="select" id="topic-intent" name="intent" ${disabled}>${optionTags(Object.keys(intents), intents, data.intent || "decide")}</select>
+          </div>
+          <div class="field">
+            <label for="topic-domain">Area</label>
+            <select class="select" id="topic-domain" name="domain" ${disabled}>${optionTags(Object.keys(domains), domains, data.domain || "other")}</select>
+          </div>
+          <div class="field span-2">
+            <label for="topic-question">What should the council work through?</label>
+            <textarea class="textarea" id="topic-question" name="question" maxlength="6000" minlength="12" required placeholder="Explain the question, what a good answer would need to achieve, and where you feel stuck." ${disabled}>${esc(data.question || "")}</textarea>
+            <p class="field-hint">State the real question, not just the first solution that came to mind. The council works better when the goal is clear.</p>
+          </div>
+          <div class="field span-2">
+            <label for="topic-context">Context and constraints <span aria-hidden="true">· optional</span></label>
+            <textarea class="textarea" id="topic-context" name="context" maxlength="4000" placeholder="Time, budget, people, values, what you have tried, what must not change…" ${disabled}>${esc(data.context || "")}</textarea>
+          </div>
+          <div class="field span-2">
+            <span class="label">Council mode</span>
+            <div class="mode-options" role="radiogroup" aria-label="Council mode">
+              <label class="mode-option">
+                <input type="radio" name="mode" value="auto" checked />
+                <span><strong>Best available</strong><small>Use a live model when its provider key is configured; otherwise that gem uses the drill engine. ${liveCount} of ${total} keys detected.</small></span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="mode" value="demo" />
+                <span><strong>Drill only</strong><small>Run the local coalition simulator. No external model provider is contacted. Every result is labelled drill mode.</small></span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="form-note"><span class="status-dot"></span><span>Two rounds · all seven gems · no winner. The result is advice; the decision stays yours.</span></div>
+          <button class="btn btn-primary" id="deliberate-submit" type="submit"><span>${existing ? "Reconvene the coalition" : "Convene the open council"}</span>${ICON_ARROW}</button>
+        </div>
+      </form>`;
+
+    const sampleSlot = $("#deliberation-sample-list");
+    const samples = state.coalitionMeta.samples || [];
+    sampleSlot.innerHTML = samples.length
+      ? samples
+          .map(
+            (sample, index) => `<button class="sample-btn" type="button" data-action="load-deliberation-sample" data-sample-index="${index}">
+              <strong>${esc(sample.label)}</strong><span>${esc(domains[sample.domain] || domainLabel(sample.domain))} · ${esc(intents[sample.intent] || intentLabel(sample.intent))}</span>
+            </button>`,
+          )
+          .join("")
+      : emptyState("No sample questions", "Describe your own question in the form instead.");
+    renderDeliberationHistory();
+  }
+
+  function readDeliberationForm(form) {
+    const elements = form.elements;
+    return {
+      title: elements.title.value.trim(),
+      intent: elements.intent.value,
+      domain: elements.domain.value,
+      question: elements.question.value.trim(),
+      context: elements.context.value.trim(),
+      mode: elements.mode.value,
+    };
+  }
+
+  function fillDeliberationSample(form, sample) {
+    const elements = form.elements;
+    elements.title.value = sample.title || "";
+    elements.intent.value = sample.intent || "decide";
+    elements.domain.value = sample.domain || "other";
+    elements.question.value = sample.question || "";
+    elements.context.value = sample.context || "";
+    form.querySelector('input[name="mode"][value="auto"]')?.focus();
+    const title = $("#topic-title");
+    if (title) {
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  async function submitDeliberation(form) {
+    if (state.deliberationSubmitting) return;
+    const data = readDeliberationForm(form);
+    const existing = form.dataset.existing === "true" && state.route.id;
+    if (!existing) {
+      if (data.title.length < 3) {
+        toast("Give the question a title of at least 3 characters.", "error");
+        $("#topic-title")?.focus();
+        return;
+      }
+      if (data.question.length < 12) {
+        toast("Add a question of at least 12 characters so the coalition has something to work through.", "error");
+        $("#topic-question")?.focus();
+        return;
+      }
+    }
+    const submitButton = $("#deliberate-submit");
+    state.deliberationSubmitting = true;
+    if (submitButton) submitButton.disabled = true;
+    showCouncilOverlay(data.title || "Existing question", data.mode, "coalition");
+    try {
+      let topicId = existing;
+      if (!topicId) {
+        const created = await api("deliberations", {
+          method: "POST",
+          body: JSON.stringify({
+            title: data.title,
+            intent: data.intent,
+            domain: data.domain,
+            question: data.question,
+            context: data.context,
+          }),
+        });
+        topicId = created.deliberation.id;
+      }
+      const result = await api(`deliberations/${encodeURIComponent(topicId)}/convene`, {
+        method: "POST",
+        body: JSON.stringify({ mode: data.mode }),
+      });
+      hideCouncilOverlay();
+      await refreshCore().catch(() => {});
+      toast("The coalition has returned one shared plan.", "success");
+      window.location.hash = `#/deliberation/${encodeURIComponent(result.run.id)}`;
+    } catch (error) {
+      hideCouncilOverlay();
+      toast(error.message || "The coalition could not complete its session.", "error");
+    } finally {
+      state.deliberationSubmitting = false;
+      const currentButton = $("#deliberate-submit");
       if (currentButton) currentButton.disabled = false;
     }
   }
@@ -1073,6 +1363,306 @@
     }
   }
 
+  /* ── open council: coalition plan view ────────────────────────────────── */
+
+  function supporterChips(supporters, label = "Reinforced by") {
+    if (!Array.isArray(supporters) || !supporters.length) return "";
+    return `<div class="support-row"><span class="support-label">${esc(label)}</span>${supporters
+      .map((supporter) => `<span class="support-chip" style="${gemStyle(supporter)}">${miniGem(supporter)}${esc(supporter.name)}</span>`)
+      .join("")}</div>`;
+  }
+
+  function coalitionBand(contributions, stats) {
+    const usable = (contributions || []).filter((item) => item.offer_status === "ok");
+    const members = usable
+      .map(
+        (item) => `<span class="coalition-member" style="${gemStyle(item)}" title="${esc(item.role)}"><span class="mini-gem" aria-hidden="true"><span class="gem-facet"></span></span><span>${esc(item.name)}</span></span>`,
+      )
+      .join("");
+    return `<div class="coalition-band" aria-label="Seven contributors, one shared plan">
+      <div class="coalition-members">${members}</div>
+      <span class="coalition-band-arrow" aria-hidden="true">→</span>
+      <div class="coalition-target"><span>One shared plan</span><strong>${esc(stats.steps ?? 0)} moves · ${esc(stats.round2_contributions ?? 0)} second-round additions</strong></div>
+    </div>`;
+  }
+
+  function renderCoalitionContribution(contribution) {
+    const style = gemStyle(contribution);
+    const offer = contribution.offer;
+    const integration = contribution.integration;
+    const integrationOk = contribution.integration_status === "ok" && integration;
+    const offerBadge = modeBadge(contribution.offer_mode || "demo");
+    const integrationBadge =
+      integrationOk && contribution.integration_mode !== contribution.offer_mode ? modeBadge(contribution.integration_mode) : "";
+    const head = `<div class="expert-head">
+      <span class="expert-gem" style="${style}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <div><h3 class="expert-name">${esc(contribution.name)}</h3><div class="expert-role">${esc(contribution.role)}</div></div>
+      <div class="expert-head-badges">${offerBadge}${integrationBadge}</div>
+    </div>`;
+    if (contribution.offer_status !== "ok" || !offer) {
+      return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(contribution.offer_error || "This gem did not return a round-one offer.")}</div></article>`;
+    }
+
+    const insights = offer.insights || [];
+    const recommendations = offer.recommendations || [];
+    const tradeoffs = offer.tradeoffs || [];
+    const risks = offer.risks || [];
+    const openQuestions = offer.open_questions || [];
+    const caveats = offer.caveats || [];
+    const integrationRefinements = integrationOk ? integration.refinements || [] : [];
+    const integrationSafeguards = integrationOk ? integration.safeguards || [] : [];
+    const integrationQuestions = integrationOk ? integration.open_questions || [] : [];
+    const buildsOn = integrationOk ? integration.builds_on || [] : [];
+    const stats = [
+      `<span><b>Provider</b> ${esc(contribution.provider || "")}</span>`,
+      `<span><b>Model</b> ${esc(contribution.model || "")}</span>`,
+      integrationOk ? `<span><b>Round two</b> ${esc(modeMeta[contribution.integration_mode]?.label || "Drill mode")}</span>` : "",
+    ]
+      .filter(Boolean)
+      .join("");
+
+    const insightsHtml = insights.length
+      ? insights.map((item) => `<div class="expert-finding"><strong>${esc(item.title || "Insight")}</strong><p>${esc(item.detail || "")}</p></div>`).join("")
+      : `<p>No separate insights were offered.</p>`;
+    const recommendationsHtml = recommendations.length
+      ? `<ul class="expert-actions">${recommendations.map((item) => `<li><b>${esc(phaseLabels()[item.phase] || cap(item.phase || "now"))}</b>${esc(item.step || "")}</li>`).join("")}</ul>`
+      : "";
+    const tradeoffsHtml = tradeoffs.length
+      ? tradeoffs.map((item) => `<div class="expert-finding"><strong>${esc(item.choice || "Trade-off")}</strong><p>${esc(item.cost || "")}</p></div>`).join("")
+      : "";
+    const listHtml = (items) => (items.length ? `<ul class="caveat-list">${items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>` : "");
+    const roundTwoHtml = integrationOk
+      ? `<div class="round-two-block">
+          <span class="round-two-label">Round two · building on the council</span>
+          <p>${esc(integration.contribution || "")}</p>
+          ${buildsOn.length ? `<div class="build-on-row">${buildsOn.map((item) => `<span class="build-on-chip"><b>${esc(item.gem || "Council")}</b>${esc(item.idea || "")}</span>`).join("")}</div>` : ""}
+        </div>`
+      : `<p class="expert-note">Round two was unavailable: ${esc(contribution.integration_error || "this gem did not return a second-round contribution.")}</p>`;
+
+    return `<article class="expert-card coalition-contribution" style="${style}">
+      ${head}
+      <div class="expert-verdict-line"><span class="round-two-label">Round one offer</span></div>
+      <p class="expert-verdict">${esc(offer.headline || "Offer")}</p>
+      <p class="expert-summary">${esc(offer.summary || "")}</p>
+      <div class="expert-stats">${stats}</div>
+      ${contribution.offer_note ? `<p class="expert-note">${esc(contribution.offer_note)}</p>` : ""}
+      ${roundTwoHtml}
+      <details class="expert-more">
+        <summary>Read both rounds</summary>
+        <div class="expert-body">
+          <div><h4>Round-one reasoning</h4><p>${esc(offer.reasoning || "No reasoning supplied.")}</p></div>
+          <div><h4>Round-one insights</h4>${insightsHtml}</div>
+          ${recommendationsHtml ? `<div><h4>Recommended moves</h4>${recommendationsHtml}</div>` : ""}
+          ${tradeoffsHtml ? `<div><h4>Trade-offs</h4>${tradeoffsHtml}</div>` : ""}
+          ${risks.length ? `<div><h4>Risks</h4>${listHtml(risks)}</div>` : ""}
+          ${openQuestions.length ? `<div><h4>Open questions</h4>${listHtml(openQuestions)}</div>` : ""}
+          ${integrationOk && integrationRefinements.length ? `<div><h4>Round-two refinements</h4>${listHtml(integrationRefinements)}</div>` : ""}
+          ${integrationOk && integrationSafeguards.length ? `<div><h4>Round-two safeguards</h4>${listHtml(integrationSafeguards)}</div>` : ""}
+          ${integrationOk && integrationQuestions.length ? `<div><h4>Round-two open questions</h4>${listHtml(integrationQuestions)}</div>` : ""}
+          ${caveats.length ? `<div><h4>Assumptions &amp; caveats</h4>${listHtml(caveats)}</div>` : ""}
+        </div>
+      </details>
+    </article>`;
+  }
+
+  function renderDeliberationRun(run) {
+    const synthesis = run.synthesis || {};
+    const topic = run.deliberation || {};
+    const contributions = run.contributions || [];
+    const stats = synthesis.stats || {};
+    const mode = run.mode || "demo";
+    const domainText = topic.domain_label || domainLabel(topic.domain);
+    const intentText = topic.intent_label || intentLabel(topic.intent);
+    const steps = synthesis.steps || [];
+    const insights = synthesis.insights || [];
+    const tradeoffs = synthesis.tradeoffs || [];
+    const risks = synthesis.risks || [];
+    const refinements = synthesis.refinements || [];
+    const safeguards = synthesis.safeguards || [];
+    const openQuestions = synthesis.open_questions || [];
+    const builds = synthesis.builds || [];
+    const caveats = synthesis.caveats || [];
+
+    const stepRows = steps.length
+      ? steps
+          .map(
+            (item, index) => `<li class="playbook-item">
+              <span class="playbook-num">${String(index + 1).padStart(2, "0")}</span>
+              <div>
+                <div class="playbook-top"><p class="playbook-action">${esc(item.step || "")}</p>${phaseBadge(item.phase, item.phase_label)}</div>
+                ${item.rationale ? `<p class="playbook-rationale">${esc(item.rationale)}</p>` : ""}
+                ${supporterChips(item.supporters, "Carried by")}
+              </div>
+            </li>`,
+          )
+          .join("")
+      : `<li class="playbook-item"><span class="playbook-num">—</span><p class="playbook-action">The coalition did not agree on any concrete moves.</p></li>`;
+
+    const insightRows = insights.length
+      ? insights
+          .map(
+            (item) => `<div class="finding-item">
+              <div class="finding-top"><h3 class="finding-title">${esc(item.text || "Insight")}</h3><span class="finding-confidence">${pct(item.confidence)}% confidence</span></div>
+              ${item.detail ? `<p class="finding-detail">${esc(item.detail)}</p>` : ""}
+              ${supporterChips(item.supporters, "From")}
+            </div>`,
+          )
+          .join("")
+      : `<p class="finding-detail">No separate insights were merged.</p>`;
+
+    const buildRows = builds.length
+      ? `<div class="build-list">${builds
+          .map(
+            (item) => `<div class="build-row">
+              <div class="build-pair">
+                <span class="build-gem" style="${gemStyle(item.from)}">${miniGem(item.from)}${esc(item.from?.name || "Gem")}</span>
+                <span class="build-link" aria-hidden="true">→</span>
+                <span class="build-gem" style="${gemStyle(item.to)}">${miniGem(item.to)}${esc(item.to?.name || "Council")}</span>
+              </div>
+              <p>${esc(item.idea || "")}</p>
+            </div>`,
+          )
+          .join("")}</div>`
+      : `<p class="finding-detail">The coalition did not record explicit cross-gem builds.</p>`;
+
+    const pointRows = (items, label = "From") =>
+      items.length
+        ? `<div class="finding-list">${items.map((item) => `<div class="finding-item"><p class="finding-detail">${esc(item.text || "")}</p>${supporterChips(item.supporters, label)}</div>`).join("")}</div>`
+        : `<p class="finding-detail">Nothing was recorded here.</p>`;
+
+    const tradeoffRows = tradeoffs.length
+      ? `<div class="tradeoff-list">${tradeoffs
+          .map(
+            (item) => `<div class="tradeoff-item">
+              <strong>${esc(item.text || item.choice || "Trade-off")}</strong>
+              ${item.detail ? `<p>${esc(item.detail)}</p>` : ""}
+              ${supporterChips(item.supporters, "Raised by")}
+            </div>`,
+          )
+          .join("")}</div>`
+      : `<p class="finding-detail">No trade-offs were surfaced.</p>`;
+
+    const caveatsHtml = caveats.length
+      ? `<details class="run-caveats"><summary>Assumptions &amp; caveats · ${caveats.length}</summary><ul class="caveat-list">${caveats.map((caveat) => `<li>${esc(caveat)}</li>`).join("")}</ul></details>`
+      : "";
+    const contributionCards = contributions.map(renderCoalitionContribution).join("");
+    $("#deliberation-detail").innerHTML = `
+      <div class="run-topline">
+        <a class="back-link" href="#/deliberate"><span aria-hidden="true">←</span> Open council</a>
+        <div class="badge-row">${modeBadge(mode)}<span class="badge">2 rounds</span><span class="badge">${esc(formatDateTime(run.created_at))}</span></div>
+      </div>
+      <header class="run-head">
+        <span class="eyebrow">Coalition plan · ${esc(domainText)} · ${esc(intentText)}</span>
+        <h1 class="run-verdict-title" id="deliberation-heading">${esc(topic.title || "Open question")}</h1>
+        <div class="run-meta-row">
+          <span class="badge">${esc(stats.contributors ?? 7)} contributors</span>
+          <span class="badge">${esc(stats.round2_contributions ?? 0)} second-round additions</span>
+          <span class="badge">Coalition, not contest</span>
+        </div>
+      </header>
+
+      ${coalitionBand(contributions, stats)}
+
+      <div class="run-grid">
+        <section class="panel fusion-panel" aria-label="Coalition synthesis">
+          <div class="fusion-label"><span class="status-dot"></span><span>Coalition synthesis · no winner, one plan</span></div>
+          <div class="coalition-first">${esc(synthesis.headline || "A shared approach")}</div>
+          <p class="run-narrative coalition-narrative">${esc(synthesis.narrative || "The coalition returned one shared approach.")}</p>
+          <div class="coalition-facts">
+            <span><b>${esc(stats.contributors ?? 7)}</b> contributors</span>
+            <span><b>2</b> rounds</span>
+            <span><b>${esc(stats.steps ?? 0)}</b> connected moves</span>
+            <span><b>${esc(builds.length)}</b> cross-gem builds</span>
+          </div>
+        </section>
+
+        <aside class="run-aside">
+          <section class="panel" aria-label="The question">
+            <div class="panel-head"><div><span class="eyebrow">The question</span><h2>What the coalition worked on</h2></div></div>
+            <p class="question-copy">${esc(topic.question || "")}</p>
+            ${topic.context ? `<p class="question-context"><b>Context &amp; constraints</b>${esc(topic.context)}</p>` : ""}
+          </section>
+        </aside>
+      </div>
+
+      <div class="run-grid">
+        <section class="panel" aria-label="Shared plan">
+          <div class="panel-head"><div><span class="eyebrow">The shared plan</span><h2>What the coalition would actually do</h2></div><span class="badge">${steps.length} moves</span></div>
+          <ol class="playbook-list">${stepRows}</ol>
+        </section>
+        <section class="panel" aria-label="Shared insights">
+          <div class="panel-head"><div><span class="eyebrow">Shared thinking</span><h2>Ideas worth keeping in view</h2></div><span class="badge">${insights.length} merged</span></div>
+          <div class="finding-list">${insightRows}</div>
+        </section>
+      </div>
+
+      <div class="run-grid">
+        <section class="panel" aria-label="How the gems build on each other">
+          <div class="panel-head"><div><span class="eyebrow">Cross-pollination</span><h2>How the gems build on each other</h2></div><span class="badge">${builds.length} connections</span></div>
+          ${buildRows}
+        </section>
+        <section class="panel" aria-label="Round-two refinements">
+          <div class="panel-head"><div><span class="eyebrow">The second round</span><h2>What changed after reading the council</h2></div></div>
+          <div class="round-two-panel">
+            <div><h4>Refinements</h4>${pointRows(refinements, "From")}</div>
+            <div><h4>Safeguards</h4>${pointRows(safeguards, "From")}</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="coalition-triptych">
+        <section class="panel" aria-label="Trade-offs">
+          <div class="panel-head"><div><span class="eyebrow">Choose knowingly</span><h2>Trade-offs to own</h2></div></div>
+          ${tradeoffRows}
+        </section>
+        <section class="panel" aria-label="Risks">
+          <div class="panel-head"><div><span class="eyebrow">Watch these</span><h2>Risks &amp; failure modes</h2></div></div>
+          ${pointRows(risks, "Raised by")}
+        </section>
+        <section class="panel" aria-label="Open questions">
+          <div class="panel-head"><div><span class="eyebrow">Do not pretend to know</span><h2>Keep open</h2></div></div>
+          ${pointRows(openQuestions, "From")}
+        </section>
+      </div>
+
+      <section class="expert-section" aria-labelledby="contributors-heading">
+        <div class="section-head">
+          <div><span class="eyebrow">Every gem contributed</span><h2 id="contributors-heading">Seven offers, then one shared plan</h2></div>
+          <p>Each card shows the gem's independent offer, the contribution it made after reading the whole council, and the full reasoning behind both. Nothing was discarded to produce a winner.</p>
+        </div>
+        <div class="expert-grid">${contributionCards}</div>
+        ${caveatsHtml}
+      </section>
+
+      <div class="advisory-strip"><span class="status-dot"></span><span>${esc(topic.title || "Open question")} · Coalition record ${esc(run.id || "")}. This plan is advice, not a decision. Validate facts, constraints, and high-stakes questions with the people and professionals who know them.</span></div>
+    `;
+  }
+
+  async function loadDeliberationRun(runId) {
+    state.deliberationRunLoading = true;
+    state.deliberationRun = null;
+    state.deliberationRunError = null;
+    $("#deliberation-detail").innerHTML = `<div class="loading-block">Weaving the coalition plan…</div>`;
+    try {
+      const response = await api(`coalition-runs/${encodeURIComponent(runId)}`);
+      if (state.route.name !== "deliberation" || state.route.id !== runId) return;
+      state.deliberationRunLoading = false;
+      state.deliberationRun = response.run;
+      renderDeliberationRun(response.run);
+      const topic = response.run.deliberation || {};
+      const eyebrow = $("#page-eyebrow");
+      const title = $("#page-title");
+      if (eyebrow) eyebrow.textContent = "Coalition plan";
+      if (title) title.textContent = clip(topic.title || "Coalition plan", 46);
+      document.title = `${topic.title || "Coalition plan"} — Gems of Destiny`;
+    } catch (error) {
+      if (state.route.name !== "deliberation" || state.route.id !== runId) return;
+      state.deliberationRunLoading = false;
+      state.deliberationRunError = error.message;
+      $("#deliberation-detail").innerHTML = `<div class="run-topline"><a class="back-link" href="#/deliberate"><span aria-hidden="true">←</span> Open council</a></div>${emptyState("Coalition record unavailable", error.message || "The plan could not be loaded.")}`;
+    }
+  }
+
   /* ── events and boot ──────────────────────────────────────────────────── */
 
   document.addEventListener("click", (event) => {
@@ -1092,6 +1682,23 @@
       const form = $("#council-form");
       if (form) {
         fillSample(form, sample);
+        toast(`Loaded “${sample.label}” into the form.`);
+      }
+      return;
+    }
+    if (action === "load-deliberation-sample") {
+      const index = Number(target.dataset.sampleIndex);
+      const sample = (state.coalitionMeta.samples || [])[index];
+      if (!sample) return;
+      if (state.route.name === "deliberate" && state.route.id) {
+        state.deliberationDraft = sample;
+        toast(`Loaded “${sample.label}” into a new question.`);
+        window.location.hash = "#/deliberate";
+        return;
+      }
+      const form = $("#deliberate-form");
+      if (form) {
+        fillDeliberationSample(form, sample);
         toast(`Loaded “${sample.label}” into the form.`);
       }
       return;
@@ -1118,6 +1725,11 @@
     if (event.target instanceof HTMLFormElement && event.target.id === "council-form") {
       event.preventDefault();
       submitCouncil(event.target);
+      return;
+    }
+    if (event.target instanceof HTMLFormElement && event.target.id === "deliberate-form") {
+      event.preventDefault();
+      submitDeliberation(event.target);
     }
   });
 

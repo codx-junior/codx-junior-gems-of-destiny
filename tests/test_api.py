@@ -17,6 +17,7 @@ def test_health_and_gems(client: TestClient):
     body = gems.json()
     assert len(body["gems"]) == 7
     assert {gem["id"] for gem in body["gems"]} == {gem.id for gem in GEMS}
+    assert all(gem["general_role"] and gem["general_specialty"] for gem in body["gems"])
     assert not any(gem["configured"] for gem in body["gems"])
     assert body["live_ready"] is False
     assert "api_key_env" in body["gems"][0]
@@ -29,6 +30,9 @@ def test_seeded_overview_and_history(client: TestClient):
     assert stats["active_incidents"] == 5
     assert stats["critical_incidents"] == 1
     assert stats["council_runs"] == 3
+    assert stats["deliberation_topics"] == 3
+    assert stats["open_deliberations"] == 1
+    assert stats["coalition_runs"] == 2
     assert 0.7 < stats["avg_consensus"] < 1.0
     assert stats["live_gems"] == 0
     assert len(overview["recent_runs"]) == 3
@@ -36,6 +40,8 @@ def test_seeded_overview_and_history(client: TestClient):
     assert overview["live_ready"] is False
     assert len(overview["active_incidents"]) == 5
     assert overview["active_incidents"][0]["severity"] == "critical"
+    assert [item["id"] for item in overview["recent_deliberations"]] == ["coal_seed_hybrid", "coal_seed_rewrite"]
+    assert overview["latest_plan"]
 
 
 def test_incident_list_detail_and_latest_run(client: TestClient):

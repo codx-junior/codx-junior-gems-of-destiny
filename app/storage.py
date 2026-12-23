@@ -1,7 +1,8 @@
 """Tiny JSON document store with atomic writes.
 
 A prototype should be easy to run, inspect, and back up. Incidents and council
-runs live in two JSON files under GEMS_DATA_DIR.
+runs live in JSON files under GEMS_DATA_DIR, alongside open-council topics and
+their coalition runs.
 """
 
 from __future__ import annotations
@@ -125,9 +126,73 @@ class Store:
     def runs_for_incident(self, incident_id: str) -> list[dict[str, Any]]:
         return [run for run in self.list_runs() if run.get("incident_id") == incident_id]
 
+    # ── open-council topics ────────────────────────────────────────────────
+    def list_deliberations(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("deliberations.json", "deliberations")
+        return sorted(copy.deepcopy(items), key=lambda item: item.get("created_at", ""), reverse=True)
+
+    def get_deliberation(self, deliberation_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("deliberations.json", "deliberations"):
+                if item.get("id") == deliberation_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_deliberation(self, deliberation: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("deliberations.json", "deliberations")
+            items.append(copy.deepcopy(deliberation))
+            self._write("deliberations.json", "deliberations", items)
+        return copy.deepcopy(deliberation)
+
+    def add_deliberations(self, deliberations: list[dict[str, Any]]) -> None:
+        with self._lock:
+            items = self._read("deliberations.json", "deliberations")
+            items.extend(copy.deepcopy(deliberations))
+            self._write("deliberations.json", "deliberations", items)
+
+    def update_deliberation(self, deliberation_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        with self._lock:
+            items = self._read("deliberations.json", "deliberations")
+            for item in items:
+                if item.get("id") == deliberation_id:
+                    item.update(copy.deepcopy(patch))
+                    self._write("deliberations.json", "deliberations", items)
+                    return copy.deepcopy(item)
+        return None
+
+    # ── coalition runs ─────────────────────────────────────────────────────
+    def list_coalition_runs(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("coalition_runs.json", "coalition_runs")
+        return sorted(copy.deepcopy(items), key=lambda item: item.get("created_at", ""), reverse=True)
+
+    def get_coalition_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("coalition_runs.json", "coalition_runs"):
+                if item.get("id") == run_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_coalition_run(self, run: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("coalition_runs.json", "coalition_runs")
+            items.append(copy.deepcopy(run))
+            self._write("coalition_runs.json", "coalition_runs", items)
+        return copy.deepcopy(run)
+
+    def add_coalition_runs(self, runs: list[dict[str, Any]]) -> None:
+        with self._lock:
+            items = self._read("coalition_runs.json", "coalition_runs")
+            items.extend(copy.deepcopy(runs))
+            self._write("coalition_runs.json", "coalition_runs", items)
+
+    def coalition_runs_for_deliberation(self, deliberation_id: str) -> list[dict[str, Any]]:
+        return [run for run in self.list_coalition_runs() if run.get("deliberation_id") == deliberation_id]
+
 
 def _utc_now() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-

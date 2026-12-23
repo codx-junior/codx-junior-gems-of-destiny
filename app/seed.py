@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .coalition import CoalitionEngine
+from .coalition_constants import DOMAINS, INTENTS
 from .council import CouncilEngine
 from .storage import Store
 
@@ -251,6 +253,123 @@ SAMPLES: list[dict[str, Any]] = [
 ]
 
 
+DELIBERATION_SAMPLES: list[dict[str, Any]] = [
+    {
+        "id": "sample-rewrite",
+        "label": "Refactor or rewrite?",
+        "title": "Should we rewrite the legacy billing service or refactor it?",
+        "domain": "engineering",
+        "intent": "decide",
+        "question": (
+            "Our billing service is seven years old and slowing us down. We have a team of six "
+            "engineers. Should we spend the next two quarters rewriting it from scratch, or refactor "
+            "it incrementally while continuing to ship? What would make one clearly better?"
+        ),
+        "context": (
+            "Payments run through three providers. The existing test suite is thin, but production "
+            "has been reliable. We cannot pause billing for a migration."
+        ),
+    },
+    {
+        "id": "sample-hybrid",
+        "label": "Hybrid meetings",
+        "title": "How can our 12-person team run hybrid meetings people do not dread?",
+        "domain": "business",
+        "intent": "plan",
+        "question": (
+            "Half the team works remotely and half comes to the office. Meetings are uneven: remote "
+            "voices get skipped and decisions are unclear. What is the best way to redesign our "
+            "meeting habits?"
+        ),
+        "context": (
+            "We use Slack, Google Meet, and a shared Notion workspace. Managers are willing to change "
+            "norms but cannot add another tool."
+        ),
+    },
+    {
+        "id": "sample-language",
+        "label": "Learning a language",
+        "title": "What is the best way to learn a new language as an adult?",
+        "domain": "research",
+        "intent": "learn",
+        "question": (
+            "I want to become conversational in Spanish within a year, with 30–45 minutes a day. What "
+            "is the best way to learn, and how should I know whether it is working?"
+        ),
+        "context": (
+            "I have no Spanish-speaking colleagues nearby, but I can do voice calls and use apps. I "
+            "have failed at apps in the past because I stopped after a month."
+        ),
+    },
+    {
+        "id": "sample-friend",
+        "label": "Supporting a friend",
+        "title": "How do I support a friend who seems to be burning out?",
+        "domain": "life",
+        "intent": "plan",
+        "question": (
+            "My closest friend is withdrawn, sleeping badly, and has stopped answering most messages. "
+            "I want to help without diagnosing, taking over, or making them feel like a project. "
+            "What is the best approach?"
+        ),
+        "context": (
+            "They have not asked for help explicitly. I live nearby. I can offer practical help and "
+            "time, but I am not a mental health professional."
+        ),
+    },
+]
+
+
+def _topic_view(sample: dict[str, Any], *, topic_id: str, created_at: str, status: str) -> dict[str, Any]:
+    return {
+        "id": topic_id,
+        "label": sample["label"],
+        "title": sample["title"],
+        "domain": sample["domain"],
+        "domain_label": DOMAINS[sample["domain"]]["label"],
+        "intent": sample["intent"],
+        "intent_label": INTENTS[sample["intent"]]["label"],
+        "question": sample["question"],
+        "context": sample["context"],
+        "status": status,
+        "created_at": created_at,
+        "updated_at": created_at,
+    }
+
+
+def seed_deliberations_if_empty(store: Store, engine: CoalitionEngine, now: datetime | None = None) -> None:
+    """Populate first-run open topics and two historical coalition plans."""
+    if store.list_deliberations():
+        return
+    now = now or datetime.now(timezone.utc)
+    by_id = {sample["id"]: sample for sample in DELIBERATION_SAMPLES}
+    specs = [
+        ("topic_rewrite", "sample-rewrite", timedelta(days=2), "explored"),
+        ("topic_hybrid", "sample-hybrid", timedelta(hours=5), "explored"),
+        ("topic_language", "sample-language", timedelta(hours=20), "open"),
+    ]
+    topics: dict[str, dict[str, Any]] = {}
+    records: list[dict[str, Any]] = []
+    for topic_id, sample_id, age, status in specs:
+        sample = by_id[sample_id]
+        record = _topic_view(sample, topic_id=topic_id, created_at=_iso(now - age), status=status)
+        topics[topic_id] = record
+        records.append(record)
+    store.add_deliberations(records)
+
+    history = [
+        ("coal_seed_rewrite", "topic_rewrite", timedelta(hours=47), 2480),
+        ("coal_seed_hybrid", "topic_hybrid", timedelta(hours=4, minutes=40), 1820),
+    ]
+    for run_id, topic_id, age, duration_ms in history:
+        engine.seed_demo_run(
+            topics[topic_id],
+            run_id=run_id,
+            created_at=_iso(now - age),
+            duration_ms=duration_ms,
+        )
+
+
 def seed_if_empty(store: Store, engine: CouncilEngine) -> None:
     """Populate a first-run queue and three historical council runs."""
     if store.list_incidents():
@@ -272,4 +391,3 @@ def seed_if_empty(store: Store, engine: CouncilEngine) -> None:
             created_at=_iso(now - timedelta(minutes=minutes_ago)),
             duration_ms=duration_ms,
         )
-

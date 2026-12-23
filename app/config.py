@@ -14,7 +14,7 @@ class Settings:
     data_dir: Path
     demo_delay_ms: int = 900
     request_timeout_s: float = 45.0
-    app_version: str = "0.1.0"
+    app_version: str = "0.2.0"
 
     @classmethod
     def from_env(cls, data_dir: Path | str | None = None) -> "Settings":
@@ -28,4 +28,3 @@ class Settings:
         except ValueError:
             timeout = 45.0
         return cls(data_dir=Path(raw_data_dir).expanduser(), demo_delay_ms=delay, request_timeout_s=timeout)
-
