@@ -17,7 +17,7 @@ incident JSON
      ▼
 ┌──────────────┐    soft gate (7 weights)   ┌─────────────────────────────┐
 │  MoE router  │───────────────────────────▶│ Seven gems, all in parallel │
-└──────────────┘                            │  live provider or drill     │
+└──────────────┘                            │ official → fallback → drill │
                                             └──────────────┬──────────────┘
                                                            │ validated ExpertOut
                                                            ▼
@@ -36,7 +36,7 @@ open-topic JSON
      ▼
 ┌──────────────────────┐      seven offers      ┌──────────────────────────────┐
 │ Round one: offer     │───────────────────────▶│ Digest of every usable offer │
-│ live provider/drill  │                        └──────────────┬───────────────┘
+│ live / fallback / drill │                        └──────────────┬───────────────┘
 └──────────────────────┘                                       │
                                                                ▼
                                             ┌──────────────────────────────┐
@@ -63,14 +63,18 @@ open-topic JSON
 | `app/coalition.py` | Open-council prompts, offer/integration normalisation, two-round engine, deterministic synthesis |
 | `app/coalition_constants.py` | Topic areas, intents, phases |
 | `app/coalition_demo.py` | Drill offers and round-two contributions for open topics |
+| `app/provider_routes.py` | Per-provider official keys, official API routes, Groq/xAI fallback, admin-managed key store |
 | `app/providers.py` | OpenAI-compatible, Anthropic, and Gemini adapters; JSON extraction and schema normalisation |
 | `app/demo.py` | Deterministic offline drill scenarios and role-specific synthetic reasoning |
 | `app/fusion.py` | Weighted voting, evidence merging, disagreement capture, run summaries |
 | `app/schemas.py` | API validation, `ExpertOut`, and the coalition offer/integration contracts |
 | `app/storage.py` | Atomic JSON documents with a process-local re-entrant lock |
 | `app/seed.py` | First-run signals, historical verdicts, open topics, coalition plans, and UI drill cases |
+| `app/auth.py` | Environment-defined accounts, HMAC-signed session cookies, sign-in throttling |
 | `app/main.py` | FastAPI routes, security headers, static SPA mount |
 | `web/app.js` | Hash-routed SPA, no framework, no build step |
+| `web/admin.html`, `web/admin.js` | Admin page: account overview and provider key management |
+| `web/login.html`, `web/login.js` | Sign-in page |
 | `web/styles.css` | Visual system and responsive layout |
 
 ## The roster is fixed; the gate is soft
@@ -148,8 +152,9 @@ values, and validates it through `ExpertOut`:
 
 Normalisation includes: `%` confidence strings, case-insensitive severity and priority labels,
 indicator classification fallback, string items in lists, duplicate/empty guards, and length
-limits. Unknown keys are ignored. Malformed JSON becomes a provider error, which in auto mode
-falls back to the drill engine and is marked on the expert record.
+limits. Unknown keys are ignored. Malformed JSON becomes a provider error; the engine then tries
+the next live route (the fallback) and, in auto mode, falls back to the drill engine if no live
+route succeeds. The route used is recorded on the expert.
 
 ## Fusion
 
@@ -272,6 +277,46 @@ external research, or real data was consulted.
 mode, so a hybrid run is never ambiguous. For an open topic, a configured live gem makes two calls
 (offer and cross-read); a live failure in either round follows the table above for that round.
 
+## Provider routing and credentials
+
+Each gem has an official provider: OpenAI for Diamond, Anthropic for Sapphire, Google for Emerald,
+DeepSeek for Ruby, Mistral for Topaz, xAI for Amethyst, and Groq for Opal. `app/provider_routes.py`
+turns keys and fallback configuration into an ordered list of live routes:
+
+1. **Official route** — present when that provider's key exists (environment or admin-saved).
+   It calls the gem's official endpoint with the gem's configured model.
+2. **Fallback route** — present when the official key is missing *and* a fallback key exists,
+   or as a second attempt when an official call fails. The default target is Groq
+   (`GROQ_API_KEY`, model from `GEMS_GROQ_FALLBACK_MODEL` or the Opal carrier's model); setting
+   `GEMS_FALLBACK_PROVIDER=xai` targets xAI Grok (`XAI_API_KEY`), and `none` disables fallback.
+   A gem never falls back to its own provider.
+
+Both `auto` and `live` requests try the ordered routes. In `auto`, if every route fails the expert
+drops to the drill engine; in `live`, every route's failure becomes an expert error. This means
+`live` no longer implies “official provider only” — it means “no drill fallback”.
+
+Keys resolve in this order:
+
+1. the provider's environment variable (`OPENAI_API_KEY`, etc.);
+2. an admin-saved key in `GEMS_DATA_DIR/provider_keys.json`, written atomically with mode `0600`.
+
+Environment keys win and the admin PUT endpoint rejects an override with `409`. The API exposes
+only source (`environment` / `stored` / `none`), a configured flag, and the last four characters;
+raw keys are never returned. Provider management is admin-only (`/api/admin/providers`) and is
+available in the `/admin` page. The official base URLs are defaults; the existing base-URL
+environment overrides still allow gateways or local runtimes.
+
+Records keep per-call route details. Security experts gain `provider_id`, `official_provider`,
+`route` (`official` / `fallback` / `drill` / `unavailable`), and `fallback`. Coalition
+contributions keep `offer_provider`, `offer_model`, `offer_route`, `offer_fallback` and the matching
+`integration_*` fields; the legacy top-level `provider` / `model` mirror the offer. The UI renders
+fallback badges and round-specific provider/model lines.
+
+`GET /api/gems` and `GET /api/overview` are computed through the router: `configured` /
+`official_configured` mean an official key, `fallback_configured` means a usable fallback route,
+and `live_ready` means at least one live route. “Live experts” counts live-ready gems, so a single
+Groq key can make the whole council live via fallback.
+
 ## Providers and prompts
 
 - **OpenAI-compatible** (`/chat/completions`): OpenAI, DeepSeek, Mistral, xAI, Groq. Messages are
@@ -330,6 +375,7 @@ drill plans do not all read the same, while the moves remain an exercise in coal
 - `runs.json` — `{"version":1, "updated_at": "...", "runs":[...]}`
 - `deliberations.json` — open topics with domain, intent, question, context, and status
 - `coalition_runs.json` — full round-one offers, round-two integrations, and synthesis
+- `provider_keys.json` — admin-saved provider keys (`provider_keys` map), mode `0600`, never served raw
 
 Security runs include a snapshot of the incident and the full routing/experts/fusion payload.
 Coalition runs include a topic snapshot and every contribution. Writes use a temporary file in the
@@ -337,7 +383,7 @@ same directory, `fsync`, and `os.replace`. Reads and writes are guarded by a pro
 That is enough for the intended single Uvicorn worker. Multiple workers or replicas would need a
 shared database or a single writer.
 
-There are no deletes through the API. Remove the JSON files (or the Docker volume) to reset.
+There are no incident, run, or topic deletes through the API; remove the JSON files (or the Docker volume) to reset. Saved provider keys are the exception: an admin can remove them from the provider-key manager.
 
 ## Frontend
 
@@ -346,6 +392,12 @@ The SPA uses hash routes (`#/overview`, `#/council`, `#/council/{incident}`, `#/
 bundler. It computes its API root from `window.location.pathname`, so it works at `/` locally and
 behind the stripped `/gems-of-destiny/` prefix. A `currentScript`-free classic script is used
 deliberately.
+
+`/login` and `/admin` are separate server-served pages. `/admin` is admin-only and combines the
+account overview with the provider-key manager. API routes under `/api/admin` are guarded by the
+session middleware; the provider-key endpoints additionally check the admin role inside the
+handler. The main SPA redirects to sign-in on `401` and shows the Administration link only to an
+admin session.
 
 Security-relevant choices:
 
@@ -374,6 +426,11 @@ the response shape `{"text": str, "usage": {"input_tokens": int, "output_tokens"
 **Add an open-topic area or intent.** Extend the dictionaries in
 `app/coalition_constants.py`, add a matching open-council drill case in `app/seed.py` if desired,
 and the form will pick it up through `/api/coalition-meta`.
+
+**Add a provider or fallback target.** Add the provider to `PROVIDERS` in
+`app/provider_routes.py` (label, key env, official base URL), and to the compose/.env pass-through
+if it needs deployment configuration. A new fallback target also needs an entry in
+`FALLBACK_TARGETS` naming its carrier gem and model override env.
 
 **Replace storage.** Implement the methods used by the two engines and `main.py`. Security:
 `list_incidents`, `get_incident`, `add_incident`, `update_incident`, `list_runs`, `get_run`,

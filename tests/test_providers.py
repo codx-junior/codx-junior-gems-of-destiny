@@ -155,7 +155,7 @@ def test_auto_mode_hybridises_live_and_drill_gems(client: TestClient, monkeypatc
     assert run["experts"][0]["analysis"]["summary"] == "A live model assessment."
     assert "No OPENAI_API_KEY" not in (run["experts"][0]["note"] or "")
     other = next(expert for expert in run["experts"] if expert["gem_id"] == "sapphire")
-    assert "ANTHROPIC_API_KEY" in other["note"]
+    assert "No official or fallback key configured" in other["note"]
 
 
 def test_auto_mode_falls_back_to_drill_when_a_live_call_fails(client: TestClient, monkeypatch):

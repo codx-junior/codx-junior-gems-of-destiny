@@ -14,6 +14,10 @@ web or read private documents.
 | Best available / live — security | each configured provider's API endpoint | incident title, kind, severity, sensitivity flag, asset, description, indicators, plus the system prompt |
 | Best available / live — open council | each configured provider's API endpoint, twice per configured gem | topic title, domain label/hint, intent label/charge, question, context, plus the offer prompt; then the same topic plus the round-one digest for the cross-read |
 
+“Configured provider” includes the **fallback provider**: when a gem's official key is missing or its
+official call fails, the same prompt can be sent to Groq (or xAI when configured as the fallback).
+The official key and provider are always tried first.
+
 The default install calls no model provider and performs **no OSINT, DNS, WHOIS, threat-intel, or
 telemetry lookups** and no web browsing. Descriptions of enrichment or research are instructions
 for a human, or drill text explicitly marked as such.
@@ -29,10 +33,14 @@ the title at 160 characters, the question at 6,000, and context at 4,000.
 
 ## Trust boundaries
 
-1. **Browser → API.** Unauthenticated in this prototype. Expected to sit behind the codx-junior
-   workspace/SSO boundary or a private network.
-2. **API → model providers.** TLS endpoints; API keys are read from environment variables at call
-   time and are never persisted by the app.
+1. **Browser → API.** Cookie-session authenticated. Accounts are provisioned from `.env` with a
+   `user` or `admin` role; there is no registration endpoint. Cookies are HttpOnly, SameSite=Lax,
+   HMAC-signed, and Secure on HTTPS. Sign-in failures are throttled in memory. The app still
+   expects TLS at the edge and a private deployment boundary.
+2. **API → model providers.** TLS endpoints; keys come from provider-specific environment variables
+   or the admin-managed `provider_keys.json` file (mode `0600`). They are used at call time and
+   never returned raw by the API. When an official route is unavailable, the prompt can go to the
+   configured fallback provider instead.
 3. **Model output → API → fusion/synthesis → browser.** Treated as untrusted text. It is parsed as
    JSON, coerced into a small schema, length-limited, stored, and escaped on render.
 4. **Incident or topic text → model prompt.** Untrusted. It is wrapped in `<incident>` or `<topic>`
@@ -42,8 +50,8 @@ the title at 160 characters, the question at 6,000, and context at 4,000.
 5. **Model-to-model digest → round two.** One gem's offer becomes input to the other six. A
    manipulated offer can try to inject instructions into the coalition. This is mitigated by
    system-level coalition rules and output validation, not eliminated.
-6. **Disk.** JSON files contain incident evidence, open questions, and model analyses. Protect the
-   data directory according to your data classification.
+6. **Disk.** JSON files contain incident evidence, open questions, model analyses, and admin-saved
+   provider keys. Protect the data directory according to your data classification.
 
 ## Controls in this build
 
@@ -55,13 +63,14 @@ the title at 160 characters, the question at 6,000, and context at 4,000.
 | No automatic containment | Playbook actions are returned as text. There is no integration that can isolate, block, disable, or delete. |
 | No winner pressure | The open council has no weighted vote or consensus score; every offer is merged and its supporters recorded. |
 | Output validation | `extract_json` → normalisers → Pydantic `ExpertOut`, `CoalitionOffer`, and `CoalitionIntegration`; clamping, length limits, allowed values, indicator classification. |
-| Key handling | Keys exist only in the server process environment. `/api/gems` returns a boolean configured flag, provider model name, and env-var name — never a key or base URL. Gemini keys are sent as a header, not a query parameter. |
+| Key handling | Environment keys take precedence over admin-saved keys in `provider_keys.json` (mode `0600`). The API returns only configured/source flags, env-var names, official endpoints, and the last four characters — never raw keys or custom gateway URLs. `/api/admin/providers` is admin-only; an environment key cannot be overridden through it. Gemini keys are sent as a header, not a query parameter. |
+| Fallback transparency | Every live record stores `route` (official/fallback/drill), `fallback`, provider, model, and an explanatory note. Each expert/contribution displays a Fallback badge so a different model family is never passed off as the official provider. |
 | Error redaction | Provider errors include the HTTP status and a bounded response snippet, never request headers. The snippet can still contain provider-specific text; review stored errors before sharing a run export. |
 | XSS | Every dynamic value is HTML-escaped before insertion; no `eval`, no dynamic script creation. |
 | CSP | `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`. |
 | Other headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, restrictive `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`. |
 | Input limits | Security: 140-character titles/assets, 6,000-character descriptions, 30 indicators. Open council: 160-character title, 6,000-character question, 4,000-character context. Allowed enum values. |
-| Secure defaults | UI defaults to "Best available" but drills locally with no keys. No provider call happens without an explicitly configured key. |
+| Secure defaults | UI defaults to "Best available": official provider → fallback provider → drill. No provider call happens without a configured official or fallback key. |
 | Supply chain | Backend: FastAPI, uvicorn, httpx, pydantic. Frontend: zero dependencies. Container runs as UID 1001. |
 
 ## Prompt injection and model trust
@@ -92,33 +101,42 @@ Suggested production hardening:
 - run a red-team suite of prompt-injection fixtures as part of CI;
 - log model version and prompt version per expert opinion (the run currently stores the resolved
   model name and the routing snapshot, not a prompt hash).
+- keep provider keys in an external secret manager and encrypt the local key file at rest; rotation
+  is a key replacement, but existing session cookies and run records do not need to change.
 
 ## Data protection
 
-- **At rest:** JSON in `GEMS_DATA_DIR`; the container volume is owned by the app user.
+- **At rest:** JSON in `GEMS_DATA_DIR`; the container volume is owned by the app user. Provider keys
+  saved through the admin page live in `provider_keys.json` with mode `0600`; environment keys are
+  not written to disk by the app. The file is plaintext, so rely on volume permissions and disk
+  encryption where available.
 - **In transit:** browser→API is HTTPS when deployed behind Traefik; provider calls use httpx's
   default TLS verification.
 - **Retention:** no automatic deletion. Runs and coalition plans are snapshots; incident status
   changes are recorded on the incident, not as a full audit trail. For real use, add retention
   limits, access logging, and deletion/takedown workflows.
 - **Third-party sharing:** incident descriptions/indicators and open questions/context are sent to
-  every configured provider. If that is not acceptable for an incident or question, use **Drill
-  only** or leave that provider unconfigured.
-- **Cost and disclosure:** an open topic with all seven keys configured makes fourteen live model
-  calls. Questions should not contain data you are unwilling to share under each provider's terms.
+  every provider that answers; that includes a fallback provider when an official key is missing or
+  its call fails. If that is not acceptable for an incident or question, use **Drill only**, set
+  `GEMS_FALLBACK_PROVIDER=none`, or leave the relevant keys unconfigured.
+- **Cost and disclosure:** an open topic with all seven official keys makes fourteen live model
+  calls; fallback attempts add additional calls when an official route fails. Questions should not
+  contain data you are unwilling to share under each provider's terms.
 - **Seeded data:** the six incidents, open topics, and all drill cases are fictional examples.
   They are not derived from real telemetry or real people.
 
 ## Deployment assumptions
 
-The app ships without user accounts, roles, CSRF tokens, or API rate limiting. Its compose file is
-intended to attach to the existing codx-junior Traefik network, so access control is expected to
-come from that workspace. Do not expose it directly to the public internet.
+The app ships with environment-defined user and admin accounts, signed session cookies, and a
+small user/admin role split (admin-only access overview and provider key management). Its compose file is intended to attach
+to the existing codx-junior Traefik network; TLS is terminated there. There is still no CSRF token,
+per-tenant authorisation, or general API rate limiting, so do not treat it as a hardened
+multi-tenant service.
 
-If you need multi-user deployment, add at minimum:
+For a production multi-user deployment, add at minimum:
 
-- authentication and per-tenant authorisation;
-- CSRF protection if cookie sessions are introduced;
+- CSRF protection for cookie-authenticated mutations;
+- per-tenant authorisation;
 - a rate limiter on incident creation and council runs (model calls cost money);
 - audit events for views, exports, status changes, and playbook decisions;
 - encrypted storage and secret management;

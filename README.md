@@ -13,7 +13,10 @@ AI model families as one council and gives them two ways to work:
   winner. Every gem contributes; the coalition builds.
 
 The project runs out of the box with **no API keys** in a clearly labelled local drill mode. Add
-provider keys to let individual gems answer with their real models.
+provider keys to let individual gems answer with their real models. Each gem uses its **official
+provider API with that provider's own key**; if its official key is missing, it can fall back to
+**Groq** when `GROQ_API_KEY` is configured. Administrators can set keys in the `/admin` page or
+through the environment; environment variables always take precedence.
 
 ![Gems of Destiny command deck](docs/screenshots/command-deck.png)
 
@@ -100,7 +103,9 @@ mode both rounds are simulated locally and labelled. For exact formulas and data
 | Frontend | `web/` | Dependency-free vanilla JS SPA. No build step. |
 | Seed content | `app/seed.py` | Six incidents + three verdicts; three open topics + two coalition plans |
 | Storage | `app/storage.py` | Four atomic JSON documents: incidents, verdicts, topics, coalition plans |
-| Tests | `tests/` | 59 pytest cases: security routing/fusion/API, coalition prompts/parsing/synthesis/API, live fallback, all drill scenarios |
+| Provider routing | `app/provider_routes.py` | Per-provider official keys, official APIs, Groq fallback, admin-managed key store |
+| Tests | `tests/` | 81 pytest cases: security routing/fusion/API, coalition prompts/parsing/synthesis/API, provider fallback, access control, all drill scenarios |
+| Access control | `app/auth.py` | Environment-defined user and admin accounts, signed HttpOnly sessions, no registration |
 | Packaging | `Dockerfile`, `docker-compose.yaml` | codx-junior workspace with Traefik labels |
 | Docs | `docs/` | Architecture and security model |
 
@@ -108,10 +113,10 @@ mode both rounds are simulated locally and labelled. For exact formulas and data
 
 ```bash
 cd /shared/codx-junior-gems-of-destiny
+cp .env.example .env              # set the admin/user passwords and session secret
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/uvicorn app.main:app --reload --port 8080
-# open http://127.0.0.1:8080/
+./scripts/dev.sh                  # loads .env, serves http://127.0.0.1:8080/
 ```
 
 No keys, no network, no database. On first start the app seeds `data/incidents.json`,
@@ -123,14 +128,15 @@ the seed content back.
 Run the checks:
 
 ```bash
-.venv/bin/pytest -q          # 59 passed
+.venv/bin/pytest -q          # 81 passed
 node --check web/app.js
+node --check web/admin.js
 ```
 
 ## Going live
 
 ```bash
-export OPENAI_API_KEY=...    # add any subset of the seven keys
+export OPENAI_API_KEY=...    # each provider has its own key env
 # export ANTHROPIC_API_KEY=...
 # export GEMINI_API_KEY=...
 # export DEEPSEEK_API_KEY=...
@@ -144,19 +150,54 @@ The app reads the process environment. `.env.example` is a reference and can be 
 for Docker Compose interpolation; for a local shell, export the key variables (or load them with
 `set -a; source .env; set +a`) before starting uvicorn. Never commit a real `.env`.
 
+### Two places to set provider keys
+
+1. **Environment variables** (above) — highest precedence, ideal for deployment secrets.
+2. **Administration page** at `/admin` → **Provider keys** — an admin can paste, replace, or remove
+   a key for each provider. Keys are stored server-side in `provider_keys.json` under
+   `GEMS_DATA_DIR` with mode `0600`. They are never returned by the API or rendered back to the
+   browser; the UI shows only the source (Environment / Saved / Not set) and the last four
+   characters. Members cannot open the admin page or call the provider-key endpoints.
+
+![Administration page with per-provider keys and the Groq fallback](docs/screenshots/provider-keys.png)
+
+Each provider has its own key env (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+`DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `GROQ_API_KEY`) and calls its official API
+endpoint by default. The existing base-URL overrides remain available for gateways or local
+runtimes.
+
+### Official provider, then Groq fallback
+
+For every gem the router tries live routes in this order:
+
+1. **Official provider** — the gem's own provider, official endpoint, and that provider's own key.
+2. **Fallback provider** — used when the official key is missing or the official call fails
+   (timeout, HTTP error, or unusable response). The default fallback is **Groq** using
+   `GROQ_API_KEY` and a Groq-hosted model (`llama-3.3-70b-versatile` by default).
+
+Set `GEMS_FALLBACK_PROVIDER=xai` to use **xAI Grok** as the fallback instead (`XAI_API_KEY`,
+`grok-4` by default), or `GEMS_FALLBACK_PROVIDER=none` to disable fallback. Groq is Opal's official
+provider, so Opal does not fall back to Groq itself; it can fall back to xAI when that target is
+selected.
+
+Every run records which route answered: provider, model, `route` (`official` / `fallback` /
+`drill`), and a fallback flag. The UI adds a **Fallback** badge and a note such as “Official OpenAI
+key is not configured — answered via Groq fallback.” If both official and fallback routes fail,
+auto mode drops to the drill engine; live-only mode reports an explicit expert error.
+
 Both council flows offer two modes:
 
-- **Best available** (default) — use each gem's live model when its key exists, otherwise fall
-  back to the drill engine. A run with a mix is labelled **Hybrid**. A failed live call falls back
-  transparently, and the affected contribution says so.
+- **Best available** (default) — try the official provider, then the fallback provider, then the
+  drill engine. A run with a mix of live and drill answers is labelled **Hybrid**. Fallback calls
+  are live calls and are marked as fallback.
 - **Drill only** — never contact an external model provider.
 
-The API also accepts `mode: "live"` for a strict live-only run: a missing key or provider failure
-becomes an explicit expert error instead of a drill fallback.
+The API also accepts `mode: "live"` for a strict live-only run: no official/fallback route or a
+failure of every route becomes an explicit expert error instead of a drill fallback.
 
 Every offer, second-round contribution, verdict, and coalition plan is labelled **Live**, **Drill
-mode**, or **Hybrid**. Drill content is synthetic reasoning written for the exercise; it is never
-presented as live intelligence or researched fact.
+mode**, **Hybrid**, or **Fallback** as applicable. Drill content is synthetic reasoning written for
+the exercise; it is never presented as live intelligence or researched fact.
 
 Optional runtime variables (see `.env.example`):
 
@@ -165,6 +206,9 @@ Optional runtime variables (see `.env.example`):
 | `GEMS_DATA_DIR` | `./data` | Incident, verdict, topic, and coalition-plan storage |
 | `GEMS_DEMO_DELAY_MS` | `900` | Simulated deliberation delay per drill round. Set `0` to disable. |
 | `GEMS_REQUEST_TIMEOUT_S` | `45` | Live provider request timeout |
+| `GEMS_FALLBACK_PROVIDER` | `groq` | Fallback route: `groq`, `xai` (Grok), or `none` |
+| `GEMS_GROQ_FALLBACK_MODEL` | `llama-3.3-70b-versatile` | Model used by the Groq fallback |
+| `GEMS_XAI_FALLBACK_MODEL` | `grok-4` | Model used when the fallback provider is xAI |
 | `GEMS_<ID>_MODEL` | per gem | Override a model |
 | `GEMS_<ID>_BASE_URL` | per gem | Override an OpenAI-compatible/Anthropic/Gemini base URL |
 
@@ -189,6 +233,8 @@ gateway with `GEMS_OPENAI_BASE_URL=http://gateway:4000/v1`.
 - **Coalition plan** — shared plan by phase, shared insights, how the gems
   build on each other, round-two refinements and safeguards, trade-offs, risks, open questions,
   and each gem's full offer and second-round contribution.
+- **Administration** (`/admin`, admin only) — account overview plus per-provider API keys,
+  official endpoints, key source, and the active fallback route.
 
 ## API
 
@@ -209,6 +255,9 @@ gateway with `GEMS_OPENAI_BASE_URL=http://gateway:4000/v1`.
 | `POST` | `/api/deliberations/{id}/convene` | Body `{ "mode": ... }`; runs both coalition rounds and returns the plan |
 | `GET` | `/api/coalition-runs` | Recent coalition plan summaries (`?limit=`) |
 | `GET` | `/api/coalition-runs/{id}` | Full coalition plan: contributions, synthesis, usage |
+| `GET` | `/api/admin/providers` | Admin-only provider key status, official endpoints, and fallback metadata |
+| `PUT` | `/api/admin/providers/{provider}` | Admin-only: save/replace a provider key. Refused when an env key is set. |
+| `DELETE` | `/api/admin/providers/{provider}` | Admin-only: remove a saved provider key |
 
 Examples:
 
@@ -237,11 +286,25 @@ docker compose up -d --build
 
 The compose file publishes through the existing `codx-junior-internal` Traefik network, strips the
 `/gems-of-destiny` prefix, adds the trailing slash, and persists `/data` in the `gems-data` volume.
-Provider keys are passed through from the shell/`.env`; model overrides can be added to the service
-environment if needed.
+Provider keys can be passed through from the shell/`.env` or saved by an admin in the running app;
+environment keys take precedence. Model and fallback overrides can be added to the service
+environment if needed. Saved provider keys live in `provider_keys.json` on the `gems-data` volume.
 
-The app has no user accounts of its own. Run it inside the codx-junior workspace/SSO boundary, not
-directly on the public internet.
+### Access control
+
+Accounts are defined in `.env` (see `.env.example`); there is deliberately **no registration
+endpoint**. An account is enabled only when both its username and password are non-empty:
+
+- `GEMS_ADMIN_USERNAME` / `GEMS_ADMIN_PASSWORD` — admin role; sees the Administration page and can
+  manage provider keys.
+- `GEMS_USER_USERNAME` / `GEMS_USER_PASSWORD` — member role; full council access, no admin page.
+- `GEMS_AUTH_SECRET` — signs session cookies; changing it (or a password) invalidates sessions.
+- `GEMS_SESSION_TTL_HOURS` — session lifetime (default 12 hours).
+- `GEMS_COOKIE_SECURE` — `auto` marks the cookie Secure when TLS is detected, or `true`/`false`.
+
+Without configured accounts the app fails closed: every data endpoint returns 401. For local
+experiments only, `GEMS_AUTH_DISABLED=1` bypasses sign-in. The API and all subpages require a
+valid session; `/login` and its assets are the only unauthenticated pages.
 
 ## Safety model
 
@@ -261,6 +324,9 @@ directly on the public internet.
   and telemetry. Drill engines say so in their own caveats.
 - **Strict output validation.** Untrusted JSON is parsed, clamped, and coerced into the expert,
   offer, or integration contract; malformed output never reaches synthesis untouched.
+- **Provider keys are admin-only.** The key store is server-side with mode `0600`; responses expose
+  only source and last four characters. Environment keys take precedence and cannot be overwritten
+  from the admin UI.
 - **Security headers.** CSP, `nosniff`, frame restrictions, and no-store API responses are applied.
 
 Read [docs/SECURITY.md](docs/SECURITY.md) before exposing this to real incident data or high-stakes
@@ -273,8 +339,11 @@ This is a working prototype, not an autonomous SOC or a licensed advisor. For se
 questions it does **not** browse the web, read your private documents, or consult professionals.
 Live quality depends entirely on the configured providers. "All seven top models" is a roster
 choice, not a benchmark claim — model names and rankings age quickly, which is why they are
-environment-configurable. The default JSON store is single-process and has no authentication, rate
-limiting, or multi-tenancy; put it behind the workspace boundary and back up `data/`.
+environment-configurable. The default JSON store is single-process; access control is a single
+user/admin session layer with sign-in throttling, but there is no multi-tenancy, CSRF token, or
+general API rate limiting. Back up `data/` and keep `.env` private. Fallback calls can carry a
+different model family than the gem's official provider; always check the route badge, provider,
+and model on a result before treating it as that provider's own output.
 
 Obvious next steps: consented retrieval over local runbooks and documents, SIEM/EDR ingest, an
 approval-gated action runner with an allow-list, per-org RBAC and audit exports, and an evaluation

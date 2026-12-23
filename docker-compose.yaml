@@ -15,10 +15,18 @@ services:
     restart: unless-stopped
     environment:
       GEMS_DATA_DIR: /data
+      GEMS_AUTH_SECRET: ${GEMS_AUTH_SECRET:-}
+      GEMS_ADMIN_USERNAME: ${GEMS_ADMIN_USERNAME:-}
+      GEMS_ADMIN_PASSWORD: ${GEMS_ADMIN_PASSWORD:-}
+      GEMS_USER_USERNAME: ${GEMS_USER_USERNAME:-}
+      GEMS_USER_PASSWORD: ${GEMS_USER_PASSWORD:-}
+      GEMS_SESSION_TTL_HOURS: ${GEMS_SESSION_TTL_HOURS:-12}
+      GEMS_COOKIE_SECURE: ${GEMS_COOKIE_SECURE:-auto}
       GEMS_DEMO_DELAY_MS: ${GEMS_DEMO_DELAY_MS:-900}
       GEMS_REQUEST_TIMEOUT_S: ${GEMS_REQUEST_TIMEOUT_S:-45}
-      # Optional live providers. Empty values leave the corresponding gem in
-      # drill mode; never commit real keys to this file.
+      # Official provider keys. Missing official keys fall back to Groq when
+      # GROQ_API_KEY is present. Keys can also be saved by an admin at /admin.
+      # Never commit real keys to this file.
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -26,6 +34,10 @@ services:
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       XAI_API_KEY: ${XAI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      # Fallback routing: groq (default), xai (Grok), or none.
+      GEMS_FALLBACK_PROVIDER: ${GEMS_FALLBACK_PROVIDER:-groq}
+      GEMS_GROQ_FALLBACK_MODEL: ${GEMS_GROQ_FALLBACK_MODEL:-llama-3.3-70b-versatile}
+      GEMS_XAI_FALLBACK_MODEL: ${GEMS_XAI_FALLBACK_MODEL:-grok-4}
     volumes:
       - gems-data:/data
     labels:

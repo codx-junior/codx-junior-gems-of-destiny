@@ -332,8 +332,7 @@ def test_auto_mode_hybridises_both_rounds_for_configured_gems(client: TestClient
     other = next(item for item in run["contributions"] if item["gem_id"] == "sapphire")
     assert other["offer_mode"] == "demo"
     assert other["integration_mode"] == "demo"
-    assert "ANTHROPIC_API_KEY" in other["offer_note"]
+    assert "No official or fallback key configured" in other["offer_note"]
     assert run["synthesis"]["stats"]["contributors"] == 7
     assert run["synthesis"]["stats"]["round2_contributions"] == 7
     assert run["synthesis"]["headline"] == "Live step"
-

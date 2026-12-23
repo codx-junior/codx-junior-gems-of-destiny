@@ -26,6 +26,13 @@ Status = Literal["open", "triaging", "contained", "closed"]
 Mode = Literal["auto", "demo", "live"]
 
 
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
+
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=400)
+
+
 class IncidentCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
 

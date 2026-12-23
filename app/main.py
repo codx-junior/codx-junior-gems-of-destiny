@@ -7,19 +7,29 @@ import copy
 import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .auth import COOKIE_NAME, AuthError, SessionManager, accounts_from_settings
 from .coalition import CoalitionEngine, CoalitionError, coalition_run_summary
 from .coalition_constants import DOMAINS, INTENTS, PHASES
 from .config import PROJECT_ROOT, Settings
 from .council import CouncilEngine, CouncilError, utc_now
 from .fusion import summary_for_run
-from .gems import CAPABILITY_LABELS, GEMS, configured_count
+from .gems import CAPABILITY_LABELS, GEMS
+from .provider_routes import (
+    PROVIDERS,
+    ProviderKeyError,
+    ProviderKeyPayload,
+    ProviderKeyStore,
+    ProviderRouter,
+    live_ready_count,
+)
 from .routing import KINDS
-from .schemas import AnalyzeRequest, DeliberationCreate, IncidentCreate, IncidentUpdate
+from .schemas import AnalyzeRequest, DeliberationCreate, IncidentCreate, IncidentUpdate, LoginRequest
 from .seed import DELIBERATION_SAMPLES, SAMPLES, seed_deliberations_if_empty, seed_if_empty
 from .storage import Store
 
@@ -43,10 +53,18 @@ def _deliberation_view(topic: dict[str, Any]) -> dict[str, Any]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = Store(settings.data_dir)
-    engine = CouncilEngine(store, settings)
-    coalition_engine = CoalitionEngine(store, settings)
+    provider_keys = ProviderKeyStore(settings.data_dir)
+    provider_router = ProviderRouter(provider_keys)
+    engine = CouncilEngine(store, settings, provider_router)
+    coalition_engine = CoalitionEngine(store, settings, provider_router)
     seed_if_empty(store, engine)
     seed_deliberations_if_empty(store, coalition_engine)
+
+    try:
+        accounts = accounts_from_settings(settings)
+    except AuthError as exc:  # pragma: no cover - configuration error at boot
+        raise RuntimeError(str(exc)) from exc
+    auth = SessionManager(settings.auth_secret, accounts, settings.session_ttl_s)
 
     app = FastAPI(
         title="Gems of Destiny",
@@ -60,6 +78,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.store = store
     app.state.engine = engine
     app.state.coalition_engine = coalition_engine
+    app.state.provider_keys = provider_keys
+    app.state.provider_router = provider_router
+    app.state.auth = auth
+
+    public_paths = {
+        "/login",
+        "/login.js",
+        "/styles.css",
+        "/favicon.svg",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/health",
+    }
+
+    def _cookie_secure(request: Request) -> bool:
+        if settings.cookie_secure in {"1", "true", "yes", "always"}:
+            return True
+        if settings.cookie_secure in {"0", "false", "no", "never"}:
+            return False
+        forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        return request.url.scheme == "https" or forwarded == "https"
+
+    async def _session_from_request(request: Request) -> dict[str, Any] | None:
+        if settings.auth_disabled:
+            return {"username": "local", "role": "admin", "expires_at": None, "disabled": True}
+        return auth.verify(request.cookies.get(COOKIE_NAME))
+
+    @app.middleware("http")
+    async def auth_gate(request: Request, call_next):
+        path = request.url.path
+        if path in public_paths:
+            return await call_next(request)
+        session = await _session_from_request(request)
+        if session is None:
+            if path.startswith("/api/"):
+                return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+            next_url = path + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse(url=f"login?next={quote(next_url, safe='')}", status_code=303)
+        request.state.session = session
+        if (path == "/admin" or path == "/admin.js" or path.startswith("/api/admin")) and session["role"] != "admin":
+            if path.startswith("/api/"):
+                return JSONResponse(status_code=403, content={"detail": "Admin access required."})
+            return JSONResponse(status_code=403, content={"detail": "Admin access required."})
+        return await call_next(request)
 
     @app.middleware("http")
     async def security_headers(request, call_next):
@@ -78,23 +140,148 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
+    # ── authentication ─────────────────────────────────────────────────────
+    @app.post("/api/auth/login")
+    def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
+        client = request.client.host if request.client else "unknown"
+        retry_after = auth.retry_after(client, payload.username)
+        if retry_after:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed sign-in attempts. Try again later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        try:
+            account = auth.authenticate(payload.username, payload.password, client=client)
+        except AuthError as exc:
+            if "Too many" in str(exc):
+                retry = auth.retry_after(client, payload.username) or 1
+                raise HTTPException(
+                    status_code=429, detail=str(exc), headers={"Retry-After": str(retry)}
+                ) from exc
+            raise HTTPException(status_code=401, detail="Invalid username or password.") from exc
+        token = auth.issue(account)
+        response.set_cookie(
+            COOKIE_NAME,
+            token,
+            max_age=settings.session_ttl_s,
+            httponly=True,
+            samesite="lax",
+            secure=_cookie_secure(request),
+            path="/",
+        )
+        session = auth.verify(token) or {}
+        return {"user": account.public(), "expires_at": session.get("expires_at")}
+
+    @app.post("/api/auth/logout")
+    def logout(response: Response) -> dict[str, Any]:
+        response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="lax")
+        return {"ok": True}
+
+    @app.get("/api/auth/me")
+    def me(request: Request) -> dict[str, Any]:
+        session = getattr(request.state, "session", None)
+        if not session:
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        return {
+            "user": {"username": session["username"], "role": session["role"]},
+            "expires_at": session.get("expires_at"),
+            "auth_disabled": settings.auth_disabled,
+        }
+
+    @app.get("/api/admin/accounts")
+    def admin_accounts(request: Request) -> dict[str, Any]:
+        session = getattr(request.state, "session", None)
+        if not session or session.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin access required.")
+        return {
+            "accounts": [account.public() for account in auth.accounts],
+            "session": {"username": session["username"], "role": session["role"]},
+            "session_ttl_hours": round(settings.session_ttl_s / 3600, 1),
+            "auth_disabled": settings.auth_disabled,
+        }
+
+    def _require_admin(request: Request) -> None:
+        session = getattr(request.state, "session", None)
+        if not session or session.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="Admin access required.")
+
+    @app.get("/api/admin/providers")
+    def admin_providers(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            return provider_router.providers_status()
+        except ProviderKeyError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    @app.put("/api/admin/providers/{provider_id}")
+    def save_provider_key(
+        provider_id: str,
+        payload: ProviderKeyPayload,
+        request: Request,
+    ) -> dict[str, Any]:
+        _require_admin(request)
+        if provider_id not in PROVIDERS:
+            raise HTTPException(status_code=404, detail="Provider not found")
+        if ProviderKeyStore.environment_key(provider_id):
+            raise HTTPException(
+                status_code=409,
+                detail="An environment variable already supplies this provider key and takes precedence.",
+            )
+        try:
+            provider_keys.set_key(provider_id, payload.key)
+            return {**provider_router.providers_status(), "saved": provider_id}
+        except ProviderKeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/admin/providers/{provider_id}")
+    def clear_provider_key(provider_id: str, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        if provider_id not in PROVIDERS:
+            raise HTTPException(status_code=404, detail="Provider not found")
+        try:
+            removed = provider_keys.clear_key(provider_id)
+            return {**provider_router.providers_status(), "removed": removed}
+        except ProviderKeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ── login / admin pages ────────────────────────────────────────────────
+    login_page = WEB_DIR / "login.html"
+    admin_page = WEB_DIR / "admin.html"
+
+    @app.get("/login", include_in_schema=False)
+    def login_page_route():
+        if login_page.exists():
+            return FileResponse(login_page)
+        return JSONResponse(status_code=404, content={"detail": "Login page not found."})
+
+    @app.get("/admin", include_in_schema=False)
+    def admin_page_route():
+        if admin_page.exists():
+            return FileResponse(admin_page)
+        return JSONResponse(status_code=404, content={"detail": "Admin page not found."})
+
     # ── meta ───────────────────────────────────────────────────────────────
     @app.get("/api/health")
     def health() -> dict[str, Any]:
+        official = sum(1 for gem in GEMS if provider_router.public_gem(gem)["official_configured"])
         return {
             "status": "ok",
             "time": utc_now(),
             "version": settings.app_version,
             "gem_count": len(GEMS),
-            "configured_gems": configured_count(),
+            "configured_gems": live_ready_count(provider_router),
+            "official_gems": official,
+            "fallback_ready": bool(provider_router.fallback_info()["configured"]),
         }
 
     @app.get("/api/gems")
     def gems() -> dict[str, Any]:
         return {
-            "gems": [gem.public() for gem in GEMS],
+            "gems": [provider_router.public_gem(gem) for gem in GEMS],
             "capability_labels": CAPABILITY_LABELS,
-            "live_ready": all(gem.configured() for gem in GEMS),
+            "live_ready": all(provider_router.public_gem(gem)["live_ready"] for gem in GEMS),
+            "fallback": provider_router.fallback_info(),
         }
 
     @app.get("/api/samples")
@@ -124,7 +311,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if (run.get("fusion") or {}).get("consensus") is not None
         ]
         avg_consensus = round(sum(consensus_values) / len(consensus_values), 3) if consensus_values else None
-        configured = configured_count()
+        gem_views = [provider_router.public_gem(gem) for gem in GEMS]
+        configured = live_ready_count(provider_router)
+        official = sum(1 for view in gem_views if view["official_configured"])
         return {
             "stats": {
                 "active_incidents": len(active),
@@ -136,15 +325,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "open_deliberations": sum(1 for item in topics if item.get("status") == "open"),
                 "coalition_runs": len(coalition_runs),
                 "live_gems": configured,
+                "official_gems": official,
                 "total_gems": len(GEMS),
             },
-            "gems": [gem.public() for gem in GEMS],
+            "gems": gem_views,
             "active_incidents": [_incident_view(item) for item in active[:5]],
             "recent_runs": [summary_for_run(run) for run in runs[:5]],
             "recent_deliberations": [coalition_run_summary(run) for run in coalition_runs[:5]],
             "latest_verdict": runs[0]["fusion"].get("verdict_label") if runs else None,
             "latest_plan": coalition_runs[0]["synthesis"].get("headline") if coalition_runs else None,
             "live_ready": configured == len(GEMS),
+            "official_ready": official == len(GEMS),
+            "fallback": provider_router.fallback_info(),
         }
 
     # ── incidents ──────────────────────────────────────────────────────────

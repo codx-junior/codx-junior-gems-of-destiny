@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#060912" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Sign in — Gems of Destiny</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="auth-body">
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+    <div class="starfield" aria-hidden="true"></div>
+
+    <main class="auth-shell">
+      <section class="auth-card" aria-labelledby="login-heading">
+        <a class="brand auth-brand" href="./" aria-label="Gems of Destiny">
+          <span class="logo-gem" aria-hidden="true"><span></span></span>
+          <span class="brand-text">
+            <span class="brand-name">Gems of Destiny</span>
+            <span class="brand-sub">Mixture of Experts</span>
+          </span>
+        </a>
+
+        <div class="auth-heading">
+          <span class="eyebrow accent">Access control</span>
+          <h1 id="login-heading">Sign in to the council</h1>
+          <p class="auth-lede">
+            This workspace is private. Use the account issued by your administrator.
+          </p>
+        </div>
+
+        <form class="auth-form" id="login-form" method="post" action="api/auth/login" novalidate>
+          <div class="field">
+            <label for="login-username">Username</label>
+            <input
+              class="input"
+              id="login-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              maxlength="120"
+              required
+              autofocus
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input
+              class="input"
+              id="login-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              maxlength="400"
+              required
+            />
+          </div>
+          <p class="auth-error" id="login-error" role="alert" hidden></p>
+          <button class="btn btn-primary btn-block" id="login-submit" type="submit">
+            <span>Sign in</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </form>
+
+        <p class="auth-note">
+          Accounts are provisioned by the administrator in the service environment.
+          There is no self-service registration.
+        </p>
+      </section>
+    </main>
+
+    <script src="login.js" defer></script>
+  </body>
+</html>

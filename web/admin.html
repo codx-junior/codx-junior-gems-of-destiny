@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#060912" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Administration — Gems of Destiny</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="auth-body">
+    <div class="ambient ambient-one" aria-hidden="true"></div>
+    <div class="ambient ambient-two" aria-hidden="true"></div>
+    <div class="starfield" aria-hidden="true"></div>
+
+    <main class="auth-shell">
+      <section class="auth-card auth-card-wide" aria-labelledby="admin-heading">
+        <div class="auth-topline">
+          <a class="brand auth-brand" href="./" aria-label="Back to Gems of Destiny">
+            <span class="logo-gem" aria-hidden="true"><span></span></span>
+            <span class="brand-text">
+              <span class="brand-name">Gems of Destiny</span>
+              <span class="brand-sub">Administration</span>
+            </span>
+          </a>
+          <a class="btn btn-ghost btn-tiny" href="./">Back to council</a>
+        </div>
+
+        <div class="auth-heading">
+          <span class="eyebrow accent">Admin only</span>
+          <h1 id="admin-heading">Administration</h1>
+          <p class="auth-lede">
+            Manage council access and live model provider keys. Accounts are defined by the
+            service environment; passwords stay in the deployment <code>.env</code> and are never
+            shown here.
+          </p>
+        </div>
+
+        <div class="admin-meta" id="admin-meta"></div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr><th scope="col">Username</th><th scope="col">Role</th><th scope="col">Access</th></tr>
+            </thead>
+            <tbody id="admin-accounts"></tbody>
+          </table>
+        </div>
+        <p class="auth-note">
+          To add or change an account, update <code>GEMS_USER_*</code> or
+          <code>GEMS_ADMIN_*</code> in <code>.env</code> and restart the service.
+          There is no registration form.
+        </p>
+        <p class="auth-error" id="admin-error" role="alert" hidden></p>
+
+        <section class="admin-section" aria-labelledby="provider-heading">
+          <div class="admin-section-head">
+            <div>
+              <span class="eyebrow">Live models</span>
+              <h2 id="provider-heading">Provider keys</h2>
+            </div>
+            <span class="badge" id="fallback-badge">Loading fallback…</span>
+          </div>
+          <p class="auth-note admin-section-lede">
+            Each gem calls its official provider API with that provider's own key. If the official
+            key is missing, the gem falls back to Groq when a Groq key is available. Environment
+            keys always take precedence over keys saved here.
+          </p>
+          <div class="provider-grid" id="provider-grid"></div>
+          <p class="provider-note" id="provider-note"></p>
+          <p class="auth-success" id="provider-success" role="status" hidden></p>
+          <p class="auth-error" id="provider-error" role="alert" hidden></p>
+        </section>
+      </section>
+    </main>
+
+    <script src="admin.js" defer></script>
+  </body>
+</html>

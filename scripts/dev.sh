@@ -12,6 +12,14 @@ if ! .venv/bin/python -c "import fastapi, uvicorn, httpx, pydantic" >/dev/null 2
   .venv/bin/pip install -r requirements-dev.txt
 fi
 
+# Load local/deployment settings (accounts, provider keys) when present.
+if [ -f .env ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . ./.env
+  set +a
+fi
+
 exec .venv/bin/uvicorn app.main:app \
   --reload \
   --host "${HOST:-127.0.0.1}" \

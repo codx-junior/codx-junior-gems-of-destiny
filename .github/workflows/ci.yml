@@ -22,5 +22,7 @@ jobs:
         with:
           node-version: "22"
       - name: Check frontend syntax
-        run: node --check web/app.js
-
+        run: |
+          node --check web/app.js
+          node --check web/admin.js
+          node --check web/login.js

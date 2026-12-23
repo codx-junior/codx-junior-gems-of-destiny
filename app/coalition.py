@@ -24,6 +24,7 @@ from .coalition_constants import DOMAINS, INTENTS, PHASE_ORDER, PHASES
 from .coalition_demo import DRILL_CAVEAT, demo_integration, demo_offer
 from .config import Settings
 from .gems import GEMS
+from .provider_routes import ProviderKeyStore, ProviderRoute, ProviderRouter
 from .schemas import CoalitionIntegration, CoalitionOffer
 from .storage import Store
 from .text import clamp, normal_key, truncate
@@ -739,9 +740,10 @@ def coalition_run_summary(run: dict[str, Any]) -> dict[str, Any]:
 
 
 class CoalitionEngine:
-    def __init__(self, store: Store, settings: Settings):
+    def __init__(self, store: Store, settings: Settings, provider_router: ProviderRouter | None = None):
         self.store = store
         self.settings = settings
+        self.provider_router = provider_router or ProviderRouter(ProviderKeyStore(settings.data_dir))
 
     async def convene(self, topic: dict[str, Any], mode: str = "auto") -> dict[str, Any]:
         started = time.perf_counter()
@@ -804,10 +806,16 @@ class CoalitionEngine:
             offer = demo_offer(gem, topic)
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._offer_record(gem, offer, "demo", latency_ms, {"input_tokens": 0, "output_tokens": 0})
-        api_key = gem.api_key()
-        if not api_key:
+        routes = self.provider_router.routes_for(gem)
+        if not routes:
+            fallback = self.provider_router.fallback_info()
             if mode == "live":
-                return self._round_error(gem, "offer", f"No API key configured ({gem.api_key_env}); this gem cannot run in live-only mode.")
+                return self._round_error(
+                    gem,
+                    "offer",
+                    f"No key configured for {gem.provider_label} ({gem.api_key_env}) and no usable fallback "
+                    f"({fallback['key_env'] or 'fallback disabled'}); this gem cannot run in live-only mode.",
+                )
             offer = demo_offer(gem, topic)
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._offer_record(
@@ -816,38 +824,39 @@ class CoalitionEngine:
                 "demo",
                 latency_ms,
                 {"input_tokens": 0, "output_tokens": 0},
-                note=f"No {gem.api_key_env} configured — drill mode used.",
+                note="No official or fallback key configured for this gem — drill mode used.",
             )
         system_prompt, user_prompt = build_offer_messages(gem, topic)
-        try:
-            response = await providers.call_provider(
-                gem,
-                gem.model(),
-                system_prompt,
-                user_prompt,
-                self.settings,
-                api_key,
-                gem.base(),
-            )
-            offer = parse_offer(response.get("text", ""))
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            return self._offer_record(gem, offer, "live", latency_ms, response.get("usage") or {"input_tokens": 0, "output_tokens": 0})
-        except Exception as exc:  # noqa: BLE001
-            detail = providers.truncate(str(exc), 240, type(exc).__name__)
-            if mode == "live":
-                return self._round_error(gem, "offer", detail)
-            offer = demo_offer(gem, topic)
-            offer = dict(offer)
-            offer["caveats"] = [f"Live call failed ({detail}); this offer fell back to the drill engine.", *offer.get("caveats", [])][:6]
+        offer, route, failures, usage = await self._attempt_live(gem, routes, system_prompt, user_prompt, parse_offer)
+        if offer is not None and route is not None:
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._offer_record(
                 gem,
                 offer,
-                "demo",
+                "live",
                 latency_ms,
-                {"input_tokens": 0, "output_tokens": 0},
-                note=f"Live call failed — drill mode used. {detail}",
+                usage,
+                note=self._route_note(gem, route, failures),
+                route=route,
             )
+        detail = "; ".join(failures)
+        if mode == "live":
+            return self._round_error(gem, "offer", providers.truncate(detail, 300, "Live provider call failed."))
+        offer = demo_offer(gem, topic)
+        offer = dict(offer)
+        offer["caveats"] = [
+            f"Live calls failed ({providers.truncate(detail, 240)}); this offer fell back to the drill engine.",
+            *offer.get("caveats", []),
+        ][:6]
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return self._offer_record(
+            gem,
+            offer,
+            "demo",
+            latency_ms,
+            {"input_tokens": 0, "output_tokens": 0},
+            note=f"Live calls failed — drill mode used. {providers.truncate(detail, 240)}",
+        )
 
     async def _round_two(
         self,
@@ -873,10 +882,18 @@ class CoalitionEngine:
             )
         if offer_record.get("status") != "ok":
             return self._round_error(gem, "integration", "Round-one offer was unavailable, so this gem could not join round two.")
-        api_key = gem.api_key()
-        if not api_key:
+        routes = self.provider_router.routes_for(gem)
+        if offer_record.get("route") == "fallback":
+            routes.sort(key=lambda route: 0 if route.fallback else 1)
+        if not routes:
+            fallback = self.provider_router.fallback_info()
             if mode == "live":
-                return self._round_error(gem, "integration", f"No API key configured ({gem.api_key_env}); this gem cannot run in live-only mode.")
+                return self._round_error(
+                    gem,
+                    "integration",
+                    f"No key configured for {gem.provider_label} ({gem.api_key_env}) and no usable fallback "
+                    f"({fallback['key_env'] or 'fallback disabled'}); this gem cannot run in live-only mode.",
+                )
             integration = demo_integration(gem)
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._integration_record(
@@ -885,52 +902,110 @@ class CoalitionEngine:
                 "demo",
                 latency_ms,
                 {"input_tokens": 0, "output_tokens": 0},
-                note=f"No {gem.api_key_env} configured — drill mode used.",
+                note="No official or fallback key configured for this gem — drill mode used.",
             )
         system_prompt, user_prompt = build_integration_messages(gem, topic, digest)
-        try:
-            response = await providers.call_provider(
-                gem,
-                gem.model(),
-                system_prompt,
-                user_prompt,
-                self.settings,
-                api_key,
-                gem.base(),
-            )
-            integration = parse_integration(response.get("text", ""))
+        integration, route, failures, usage = await self._attempt_live(
+            gem, routes, system_prompt, user_prompt, parse_integration
+        )
+        if integration is not None and route is not None:
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._integration_record(
                 gem,
                 integration,
                 "live",
                 latency_ms,
-                response.get("usage") or {"input_tokens": 0, "output_tokens": 0},
+                usage,
+                note=self._route_note(gem, route, failures),
+                route=route,
             )
-        except Exception as exc:  # noqa: BLE001
-            detail = providers.truncate(str(exc), 240, type(exc).__name__)
-            if mode == "live":
-                return self._round_error(gem, "integration", detail)
-            integration = demo_integration(gem)
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            return self._integration_record(
-                gem,
-                integration,
-                "demo",
-                latency_ms,
-                {"input_tokens": 0, "output_tokens": 0},
-                note=f"Live call failed — drill mode used. {detail}",
+        detail = "; ".join(failures)
+        if mode == "live":
+            return self._round_error(gem, "integration", providers.truncate(detail, 300, "Live provider call failed."))
+        integration = demo_integration(gem)
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return self._integration_record(
+            gem,
+            integration,
+            "demo",
+            latency_ms,
+            {"input_tokens": 0, "output_tokens": 0},
+            note=f"Live calls failed — drill mode used. {providers.truncate(detail, 240)}",
+        )
+
+    async def _attempt_live(
+        self,
+        gem,
+        routes: list[ProviderRoute],
+        system_prompt: str,
+        user_prompt: str,
+        parser,
+    ) -> tuple[dict[str, Any] | None, ProviderRoute | None, list[str], dict[str, int]]:
+        failures: list[str] = []
+        for route in routes:
+            try:
+                response = await providers.call_provider(
+                    route.call_gem,
+                    route.model,
+                    system_prompt,
+                    user_prompt,
+                    self.settings,
+                    route.api_key,
+                    route.base_url,
+                )
+                parsed = parser(response.get("text", ""))
+                return (
+                    parsed,
+                    route,
+                    failures,
+                    response.get("usage") or {"input_tokens": 0, "output_tokens": 0},
+                )
+            except Exception as exc:  # noqa: BLE001
+                failures.append(
+                    f"{route.provider_label} {route.model}: "
+                    f"{providers.truncate(str(exc), 200, type(exc).__name__)}"
+                )
+        return None, None, failures, {"input_tokens": 0, "output_tokens": 0}
+
+    @staticmethod
+    def _route_note(gem, route: ProviderRoute, failures: list[str]) -> str:
+        if not route.fallback:
+            return ""
+        if failures:
+            return (
+                f"Official {gem.provider_label} route failed — answered via "
+                f"{route.provider_label} fallback. {providers.truncate(failures[0], 200)}"
             )
+        return (
+            f"Official {gem.provider_label} key is not configured — answered via "
+            f"{route.provider_label} fallback."
+        )
 
     # ── record builders ────────────────────────────────────────────────────
-    def _base_record(self, gem) -> dict[str, Any]:
+    def _base_record(self, gem, route: ProviderRoute | None = None) -> dict[str, Any]:
+        if route is not None:
+            provider = route.provider_label
+            model = route.model
+            provider_id = route.provider
+            route_mode = route.mode
+            fallback = route.fallback
+        else:
+            provider = gem.provider_label
+            model = gem.model()
+            provider_id = gem.provider
+            route_mode = "drill"
+            fallback = False
         return {
             "gem_id": gem.id,
             "name": gem.name,
             "role": gem.general_role,
             "security_role": gem.role,
-            "provider": gem.provider_label,
-            "model": gem.model(),
+            "provider": provider,
+            "provider_id": provider_id,
+            "official_provider": gem.provider_label,
+            "model": model,
+            "route": route_mode,
+            "fallback": fallback,
             "color": gem.color,
             "color_deep": gem.color_deep,
         }
@@ -944,9 +1019,10 @@ class CoalitionEngine:
         usage: dict[str, Any],
         *,
         note: str = "",
+        route: ProviderRoute | None = None,
     ) -> dict[str, Any]:
         record = {
-            **self._base_record(gem),
+            **self._base_record(gem, route),
             "mode": source_mode,
             "status": "ok",
             "offer": offer,
@@ -969,9 +1045,10 @@ class CoalitionEngine:
         usage: dict[str, Any],
         *,
         note: str = "",
+        route: ProviderRoute | None = None,
     ) -> dict[str, Any]:
         return {
-            **self._base_record(gem),
+            **self._base_record(gem, route),
             "mode": source_mode,
             "status": "ok",
             "integration": integration,
@@ -989,6 +1066,8 @@ class CoalitionEngine:
             **self._base_record(gem),
             "mode": "live",
             "status": "error",
+            "route": "unavailable",
+            "fallback": False,
             "error": truncate(error, 300, "Provider error"),
             "note": "",
             "latency_ms": 0,
@@ -1021,6 +1100,18 @@ class CoalitionEngine:
                     "security_role": offer["security_role"],
                     "provider": offer["provider"],
                     "model": offer["model"],
+                    "provider_id": offer.get("provider_id"),
+                    "official_provider": offer.get("official_provider"),
+                    "offer_provider": offer.get("provider"),
+                    "offer_provider_id": offer.get("provider_id"),
+                    "offer_model": offer.get("model"),
+                    "offer_route": offer.get("route"),
+                    "offer_fallback": bool(offer.get("fallback")),
+                    "integration_provider": integration.get("provider"),
+                    "integration_provider_id": integration.get("provider_id"),
+                    "integration_model": integration.get("model"),
+                    "integration_route": integration.get("route"),
+                    "integration_fallback": bool(integration.get("fallback")),
                     "color": offer["color"],
                     "color_deep": offer["color_deep"],
                     "offer_mode": offer["mode"],

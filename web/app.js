@@ -52,6 +52,7 @@
     coalitionMeta: { domains: [], intents: [], phases: {}, samples: [] },
     deliberations: [],
     coalitionRuns: [],
+    user: null,
     incidentFilter: "all",
     incidentSearch: "",
     expandedIncident: null,
@@ -244,6 +245,10 @@
     } catch (_error) {
       payload = null;
     }
+    if (response.status === 401 && !path.startsWith("auth/")) {
+      window.location.assign(`${APP_ROOT}login`);
+      throw new Error("Your session has ended. Redirecting to sign in.");
+    }
     if (!response.ok) {
       const detail = payload?.detail;
       let message = `Request failed (${response.status}).`;
@@ -262,7 +267,8 @@
   }
 
   async function refreshCore() {
-    const [overviewRes, incidentsRes, runsRes, gemsRes, samplesRes, metaRes, deliberationsRes, coalitionRunsRes] = await Promise.all([
+    const [meRes, overviewRes, incidentsRes, runsRes, gemsRes, samplesRes, metaRes, deliberationsRes, coalitionRunsRes] = await Promise.all([
+      api("auth/me"),
       api("overview"),
       api("incidents"),
       api("runs?limit=100"),
@@ -272,6 +278,7 @@
       api("deliberations"),
       api("coalition-runs?limit=100"),
     ]);
+    state.user = meRes.user || null;
     state.overview = overviewRes;
     state.incidents = incidentsRes.incidents || [];
     state.runs = runsRes.runs || [];
@@ -281,27 +288,64 @@
     state.coalitionMeta = metaRes;
     state.deliberations = deliberationsRes.deliberations || [];
     state.coalitionRuns = coalitionRunsRes.runs || [];
+    renderUserChip();
     updateChrome();
+  }
+
+  function renderUserChip() {
+    const chip = $("#user-chip");
+    if (!chip) return;
+    const user = state.user;
+    if (!user) {
+      chip.hidden = true;
+      return;
+    }
+    chip.hidden = false;
+    const name = $("#user-name");
+    const role = $("#user-role");
+    const avatar = $("#user-avatar");
+    const adminLink = $("#admin-link");
+    if (name) name.textContent = user.username;
+    if (role) role.textContent = user.role === "admin" ? "Administrator" : "Member";
+    if (avatar) avatar.textContent = String(user.username || "?").slice(0, 1).toUpperCase();
+    if (adminLink) adminLink.hidden = user.role !== "admin";
   }
 
   /* ── chrome, routing, navigation ──────────────────────────────────────── */
 
+  function liveReady(gem) {
+    return Boolean(gem?.live_ready ?? gem?.configured);
+  }
+
+  function officialReady(gem) {
+    return Boolean(gem?.official_configured ?? gem?.configured);
+  }
+
+  function fallbackName() {
+    return state.gems.find((gem) => gem.fallback?.enabled)?.fallback?.provider_label || "fallback";
+  }
+
   function updateChrome() {
     const total = state.gems.length || 7;
-    const live = state.gems.filter((gem) => gem.configured).length;
+    const live = state.gems.filter((gem) => liveReady(gem)).length;
+    const official = state.gems.filter((gem) => officialReady(gem)).length;
     const mode = live === 0 ? "demo" : live === total ? "live" : "hybrid";
     $$("#live-pill .status-dot, #global-mode .status-dot").forEach((dot) => {
       dot.className = `status-dot ${mode}`;
     });
     const liveText = $("#live-pill-text");
     if (liveText) {
-      liveText.textContent =
-        mode === "live" ? "Full council live" : mode === "hybrid" ? `${live}/${total} gems live` : "Drill mode · 7 specialists";
+      if (mode === "demo") liveText.textContent = "Drill mode · 7 specialists";
+      else if (mode === "hybrid") liveText.textContent = `${live}/${total} gems live`;
+      else if (official < total) liveText.textContent = "Live via fallback";
+      else liveText.textContent = "Full council live";
     }
     const modeText = $("#global-mode-text");
     if (modeText) {
-      modeText.textContent =
-        mode === "live" ? "Live council" : mode === "hybrid" ? `Hybrid · ${live}/${total} live` : "Drill mode";
+      if (mode === "demo") modeText.textContent = "Drill mode";
+      else if (mode === "hybrid") modeText.textContent = `Hybrid · ${live}/${total} live`;
+      else if (official < total) modeText.textContent = "Fallback live";
+      else modeText.textContent = "Live council";
     }
     const activeCount = state.incidents.filter((item) => item.status === "open" || item.status === "triaging").length;
     const badge = $("#nav-incident-count");
@@ -433,13 +477,15 @@
       },
       {
         label: "Live experts",
-        value: `${stats.live_gems ?? state.gems.filter((gem) => gem.configured).length}/${stats.total_gems ?? state.gems.length}`,
+        value: `${stats.live_gems ?? state.gems.filter((gem) => liveReady(gem)).length}/${stats.total_gems ?? state.gems.length}`,
         note:
           (stats.live_gems ?? 0) === 0
-            ? "Drill mode · add provider keys to go live"
+            ? "Drill mode · add an official or fallback key"
             : (stats.live_gems ?? 0) === (stats.total_gems ?? state.gems.length)
-              ? "Full live council"
-              : "Hybrid · keys detected for some gems",
+              ? (stats.official_gems ?? 0) === (stats.total_gems ?? state.gems.length)
+                ? "Full live council"
+                : `${stats.official_gems ?? 0} official · ${(stats.live_gems ?? 0) - (stats.official_gems ?? 0)} via ${fallbackName()}`
+              : "Hybrid · some gems still need a key",
       },
     ];
     $("#stat-strip").innerHTML = cards
@@ -486,7 +532,7 @@
         (gem) => `<div class="roster-row">
           <span class="roster-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
           <div class="roster-info"><div class="roster-name">${esc(gem.name)}</div><div class="roster-role">${esc(gem.general_role || gem.role)}</div></div>
-          <span class="roster-mode ${gem.configured ? "live" : ""}">${gem.configured ? "Live" : "Drill"}</span>
+          <span class="roster-mode ${liveReady(gem) ? "live" : ""}">${liveReady(gem) ? (officialReady(gem) ? "Live" : "Fallback") : "Drill"}</span>
         </div>`,
       )
       .join("");
@@ -528,18 +574,22 @@
 
   function renderGems() {
     const total = state.gems.length;
-    const live = state.gems.filter((gem) => gem.configured).length;
+    const live = state.gems.filter((gem) => liveReady(gem)).length;
+    const official = state.gems.filter((gem) => officialReady(gem)).length;
+    const fallback = fallbackName();
     const banner = $("#gem-banner");
     if (banner) {
       const copy =
-        live === total
-          ? "Every gem has a provider key and can answer with its real model."
-          : live === 0
-            ? "No provider keys detected. All seven gems answer through the built-in drill engine, and every result is labelled as such."
-            : "Gems with a provider key answer live; the rest stay in drill mode. The run is labelled hybrid.";
+        live === 0
+          ? "No official or fallback keys detected. All seven gems answer through the built-in drill engine, and every result is labelled as such."
+          : live === total && official === total
+            ? "Every gem has its official provider key and answers through its official API."
+            : live === total
+              ? `${official} gems use their official provider; the rest answer through ${fallback} fallback. Both official and fallback calls are live.`
+              : `${official} official and ${live - official} fallback routes are ready; the remaining gems stay in drill mode and the run is labelled hybrid.`;
       banner.innerHTML = `<div class="gem-banner">
-        <div class="gem-banner-copy"><strong>${live} of ${total} gems are live</strong><span>${esc(copy)}</span></div>
-        <div class="gem-banner-meter"><span class="consensus"><span class="consensus-track"><span class="consensus-fill" style="width:${pct(live / Math.max(1, total))}%"></span></span></span><span class="badge badge-mode-${live === 0 ? "demo" : live === total ? "live" : "hybrid"}">${live}/${total}</span></div>
+        <div class="gem-banner-copy"><strong>${live} of ${total} gems have a live route</strong><span>${esc(copy)}</span></div>
+        <div class="gem-banner-meter"><span class="consensus"><span class="consensus-track"><span class="consensus-fill" style="width:${pct(live / Math.max(1, total))}%"></span></span></span><span class="badge badge-mode-${live === 0 ? "demo" : live === total ? "live" : "hybrid"}">${live}/${total} live</span>${live > official ? `<span class="badge badge-fallback">${live - official} fallback</span>` : ""}</div>
       </div>`;
     }
 
@@ -553,6 +603,16 @@
             ([key, value]) => `<div class="cap-row"><span class="cap-label">${esc(state.capabilityLabels[key] || gem.capability_labels?.[key] || cap(key))}</span><span class="cap-track"><span class="cap-fill" style="width:${pct(value)}%"></span></span><span class="cap-value">${pct(value)}%</span></div>`,
           )
           .join("");
+        const ready = liveReady(gem);
+        const official = officialReady(gem);
+        const routeBadges = ready
+          ? `${modeBadge("live")}${official ? "" : `<span class="badge badge-fallback">${esc(fallback)} fallback</span>`}`
+          : modeBadge("demo");
+        const footerText = official
+          ? `Official ${gem.provider_label} key detected`
+          : ready
+            ? `${gem.fallback?.provider_label || fallback} fallback ready`
+            : `Set ${gem.api_key_env}${gem.fallback?.key_env ? ` or ${gem.fallback.key_env}` : ""} to go live`;
         return `<article class="gem-card" style="${gemStyle(gem)}">
           <div class="gem-card-head">
             <span class="gem-orb" aria-hidden="true"><span class="gem-facet"></span></span>
@@ -577,7 +637,7 @@
           </div>
           <span class="eyebrow">Security focus weights</span>
           <div class="gem-caps" aria-label="Security focus weights for ${esc(gem.name)}">${capRows}</div>
-          <div class="gem-card-foot">${modeBadge(gem.configured ? "live" : "demo")}<span class="model-chip">${esc(gem.configured ? "Provider key detected" : `Set ${gem.api_key_env} to go live`)}</span></div>
+          <div class="gem-card-foot">${routeBadges}<span class="model-chip">${esc(footerText)}</span></div>
         </article>`;
       })
       .join("");
@@ -607,7 +667,9 @@
     };
     if (!existing) state.councilDraft = null;
     const disabled = existing ? "disabled" : "";
-    const liveCount = state.gems.filter((gem) => gem.configured).length;
+    const liveCount = state.gems.filter((gem) => liveReady(gem)).length;
+    const fallbackReady = state.gems.some((gem) => gem.fallback?.enabled);
+    const fallback = fallbackName();
     const total = state.gems.length || 7;
     const readonly = existing
       ? `<div class="readonly-banner"><span class="status-dot"></span><span><strong>Existing incident · ${esc(existing.id)}</strong> — the evidence is read-only here. Choose a mode and reconvene the council. Need to change the facts? Start a new analysis.</span></div>`
@@ -658,7 +720,7 @@
             <div class="mode-options" role="radiogroup" aria-label="Analysis mode">
               <label class="mode-option">
                 <input type="radio" name="mode" value="auto" checked />
-                <span><strong>Best available</strong><small>Use a live model when its provider key is configured; otherwise that gem uses the drill engine. ${liveCount} of ${total} keys detected.</small></span>
+                <span><strong>Best available</strong><small>Use each gem's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} gems have a live route.</small></span>
               </label>
               <label class="mode-option">
                 <input type="radio" name="mode" value="demo" />
@@ -727,7 +789,7 @@
     const modeText =
       mode === "demo"
         ? "Drill-only session · no external providers"
-        : "Best available · live where configured, drill elsewhere";
+        : "Best available · official provider → fallback → drill";
     overlay.innerHTML = `<div class="overlay-card">
       <div class="overlay-orbit" id="overlay-orbit" aria-hidden="true"></div>
       <h2 class="overlay-title">${isCoalition ? "The coalition is <em>building.</em>" : "The council is <em>deliberating.</em>"}</h2>
@@ -876,7 +938,9 @@
     };
     if (!existing) state.deliberationDraft = null;
     const disabled = existing ? "disabled" : "";
-    const liveCount = state.gems.filter((gem) => gem.configured).length;
+    const liveCount = state.gems.filter((gem) => liveReady(gem)).length;
+    const fallbackReady = state.gems.some((gem) => gem.fallback?.enabled);
+    const fallback = fallbackName();
     const total = state.gems.length || 7;
     const domains = labelsFrom(state.coalitionMeta.domains);
     const intents = labelsFrom(state.coalitionMeta.intents);
@@ -920,7 +984,7 @@
             <div class="mode-options" role="radiogroup" aria-label="Council mode">
               <label class="mode-option">
                 <input type="radio" name="mode" value="auto" checked />
-                <span><strong>Best available</strong><small>Use a live model when its provider key is configured; otherwise that gem uses the drill engine. ${liveCount} of ${total} keys detected.</small></span>
+                <span><strong>Best available</strong><small>Use each gem's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} gems have a live route.</small></span>
               </label>
               <label class="mode-option">
                 <input type="radio" name="mode" value="demo" />
@@ -1127,11 +1191,14 @@
   function renderExpert(expert, fusion) {
     const style = gemStyle(expert);
     const mode = expert.mode || "demo";
-    const badge = expert.status === "error" ? `<span class="badge">Unavailable</span>` : modeBadge(mode);
+    const badges =
+      expert.status === "error"
+        ? `<span class="badge">Unavailable</span>`
+        : `${modeBadge(mode)}${expert.fallback ? `<span class="badge badge-fallback">${esc(expert.provider || "Fallback")} fallback</span>` : ""}`;
     const head = `<div class="expert-head">
       <span class="expert-gem" style="${style}" aria-hidden="true"><span class="gem-facet"></span></span>
       <div><h3 class="expert-name">${esc(expert.name)}</h3><div class="expert-role">${esc(expert.role)}</div></div>
-      ${badge}
+      <div class="expert-head-badges">${badges}</div>
     </div>`;
     if (expert.status === "error" || !expert.analysis) {
       return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(expert.error || "This gem did not return an analysis.")}</div></article>`;
@@ -1145,6 +1212,7 @@
     const usage = expert.usage || {};
     const tokenCount = (Number(usage.input_tokens) || 0) + (Number(usage.output_tokens) || 0);
     const stats = [
+      `<span><b>Provider</b> ${esc(expert.provider || "")}</span>`,
       `<span><b>Weight</b> ${pct(expert.weight)}%</span>`,
       `<span><b>Confidence</b> ${pct(analysis.confidence)}%</span>`,
       `<span><b>Latency</b> ${esc(formatDuration(expert.latency_ms))}</span>`,
@@ -1394,10 +1462,20 @@
     const offerBadge = modeBadge(contribution.offer_mode || "demo");
     const integrationBadge =
       integrationOk && contribution.integration_mode !== contribution.offer_mode ? modeBadge(contribution.integration_mode) : "";
+    const offerProvider = contribution.offer_provider || contribution.provider || "";
+    const offerModel = contribution.offer_model || contribution.model || "";
+    const integrationProvider = contribution.integration_provider || contribution.provider || "";
+    const integrationModel = contribution.integration_model || contribution.model || "";
+    const offerFallback = Boolean(contribution.offer_fallback);
+    const integrationFallback = Boolean(integrationOk && contribution.integration_fallback);
+    const fallbackBadge =
+      offerFallback || integrationFallback
+        ? `<span class="badge badge-fallback">${esc(offerFallback ? offerProvider : integrationProvider)} fallback</span>`
+        : "";
     const head = `<div class="expert-head">
       <span class="expert-gem" style="${style}" aria-hidden="true"><span class="gem-facet"></span></span>
       <div><h3 class="expert-name">${esc(contribution.name)}</h3><div class="expert-role">${esc(contribution.role)}</div></div>
-      <div class="expert-head-badges">${offerBadge}${integrationBadge}</div>
+      <div class="expert-head-badges">${offerBadge}${integrationBadge}${fallbackBadge}</div>
     </div>`;
     if (contribution.offer_status !== "ok" || !offer) {
       return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(contribution.offer_error || "This gem did not return a round-one offer.")}</div></article>`;
@@ -1414,9 +1492,10 @@
     const integrationQuestions = integrationOk ? integration.open_questions || [] : [];
     const buildsOn = integrationOk ? integration.builds_on || [] : [];
     const stats = [
-      `<span><b>Provider</b> ${esc(contribution.provider || "")}</span>`,
-      `<span><b>Model</b> ${esc(contribution.model || "")}</span>`,
-      integrationOk ? `<span><b>Round two</b> ${esc(modeMeta[contribution.integration_mode]?.label || "Drill mode")}</span>` : "",
+      `<span><b>Round one</b> ${esc(offerProvider)} · ${esc(offerModel)}${offerFallback ? " (fallback)" : ""}</span>`,
+      integrationOk
+        ? `<span><b>Round two</b> ${esc(integrationProvider)} · ${esc(integrationModel)}${integrationFallback ? " (fallback)" : ""}</span>`
+        : "",
     ]
       .filter(Boolean)
       .join("");
@@ -1759,6 +1838,18 @@
     }
     if (backdrop) backdrop.addEventListener("click", closeSidebar);
     $$(".nav a").forEach((link) => link.addEventListener("click", closeSidebar));
+    const logout = $("#logout-btn");
+    if (logout) {
+      logout.addEventListener("click", async () => {
+        logout.disabled = true;
+        try {
+          await fetch(`${API_ROOT}auth/logout`, { method: "POST", credentials: "same-origin" });
+        } catch (_error) {
+          /* Clear the local screen even if the request failed. */
+        }
+        window.location.assign(`${APP_ROOT}login`);
+      });
+    }
   }
 
   async function init() {

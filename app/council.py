@@ -13,6 +13,7 @@ from .config import Settings
 from .demo import demo_analysis
 from .fusion import fuse
 from .gems import GEMS
+from .provider_routes import ProviderKeyStore, ProviderRoute, ProviderRouter
 from .routing import route_incident
 from .storage import Store
 
@@ -26,9 +27,10 @@ def utc_now() -> str:
 
 
 class CouncilEngine:
-    def __init__(self, store: Store, settings: Settings):
+    def __init__(self, store: Store, settings: Settings, provider_router: ProviderRouter | None = None):
         self.store = store
         self.settings = settings
+        self.provider_router = provider_router or ProviderRouter(ProviderKeyStore(settings.data_dir))
 
     # ── public API ─────────────────────────────────────────────────────────
     async def analyze(self, incident: dict[str, Any], mode: str = "auto") -> dict[str, Any]:
@@ -79,9 +81,6 @@ class CouncilEngine:
         index: int,
     ) -> dict[str, Any]:
         started = time.perf_counter()
-        model = gem.model()
-        api_key = gem.api_key()
-        base_url = gem.base()
 
         # Drill-only requests never touch the network.
         if requested_mode == "demo":
@@ -91,11 +90,14 @@ class CouncilEngine:
             latency_ms = int((time.perf_counter() - started) * 1000)
             return self._expert_record(gem, analysis, "demo", index, weight, latency_ms, {"input_tokens": 0, "output_tokens": 0})
 
-        if not api_key:
+        routes = self.provider_router.routes_for(gem)
+        if not routes:
+            fallback = self.provider_router.fallback_info()
             if requested_mode == "live":
                 return self._error_record(
                     gem,
-                    f"No API key configured ({gem.api_key_env}); this gem cannot run in live-only mode.",
+                    f"No key configured for {gem.provider_label} ({gem.api_key_env}) and no usable fallback "
+                    f"({fallback['key_env'] or 'fallback disabled'}); this gem cannot run in live-only mode.",
                     index=index,
                     weight=weight,
                 )
@@ -109,53 +111,81 @@ class CouncilEngine:
                 weight,
                 latency_ms,
                 {"input_tokens": 0, "output_tokens": 0},
-                note=f"No {gem.api_key_env} configured — drill mode used.",
+                note=f"No official or fallback key configured for this gem — drill mode used.",
             )
 
         system_prompt, user_prompt = providers.build_messages(gem, incident)
-        try:
-            response = await providers.call_provider(
+        failures: list[str] = []
+        for route in routes:
+            try:
+                response = await providers.call_provider(
+                    route.call_gem,
+                    route.model,
+                    system_prompt,
+                    user_prompt,
+                    self.settings,
+                    route.api_key,
+                    route.base_url,
+                )
+                analysis = providers.parse_analysis(
+                    response.get("text", ""),
+                    fallback_severity=incident.get("severity", "medium"),
+                )
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                return self._expert_record(
+                    gem,
+                    analysis,
+                    "live",
+                    index,
+                    weight,
+                    latency_ms,
+                    response.get("usage") or {"input_tokens": 0, "output_tokens": 0},
+                    note=self._route_note(gem, route, failures),
+                    route=route,
+                )
+            except Exception as exc:  # noqa: BLE001 - a failed provider must not sink the council
+                failures.append(f"{route.provider_label} {route.model}: {providers.truncate(str(exc), 200, type(exc).__name__)}")
+
+        detail = "; ".join(failures)
+        if requested_mode == "live":
+            return self._error_record(
                 gem,
-                model,
-                system_prompt,
-                user_prompt,
-                self.settings,
-                api_key,
-                base_url,
+                providers.truncate(detail, 300, "Live provider call failed."),
+                index=index,
+                weight=weight,
             )
-            analysis = providers.parse_analysis(response.get("text", ""), fallback_severity=incident.get("severity", "medium"))
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            return self._expert_record(
-                gem,
-                analysis,
-                "live",
-                index,
-                weight,
-                latency_ms,
-                response.get("usage") or {"input_tokens": 0, "output_tokens": 0},
+        # Auto mode degrades gracefully, and labels the opinion as drill mode.
+        analysis = demo_analysis(incident, gem, weight)
+        analysis = dict(analysis)
+        analysis["caveats"] = [
+            f"Live calls failed ({providers.truncate(detail, 240)}); this opinion fell back to the drill engine.",
+            *analysis.get("caveats", []),
+        ][:6]
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        return self._expert_record(
+            gem,
+            analysis,
+            "demo",
+            index,
+            weight,
+            latency_ms,
+            {"input_tokens": 0, "output_tokens": 0},
+            note=f"Live calls failed — drill mode used. {providers.truncate(detail, 240)}",
+        )
+
+    @staticmethod
+    def _route_note(gem, route: ProviderRoute, failures: list[str]) -> str:
+        if not route.fallback:
+            return ""
+        if failures:
+            return (
+                f"Official {gem.provider_label} route failed — answered via "
+                f"{route.provider_label} fallback. {providers.truncate(failures[0], 200)}"
             )
-        except Exception as exc:  # noqa: BLE001 - a failed provider must not sink the council
-            detail = providers.truncate(str(exc), 240, type(exc).__name__)
-            if requested_mode == "live":
-                return self._error_record(gem, detail, index=index, weight=weight)
-            # Auto mode degrades gracefully, and labels the opinion as drill mode.
-            analysis = demo_analysis(incident, gem, weight)
-            analysis = dict(analysis)
-            analysis["caveats"] = [
-                f"Live call failed ({detail}); this opinion fell back to the drill engine.",
-                *analysis.get("caveats", []),
-            ][:6]
-            latency_ms = int((time.perf_counter() - started) * 1000)
-            return self._expert_record(
-                gem,
-                analysis,
-                "demo",
-                index,
-                weight,
-                latency_ms,
-                {"input_tokens": 0, "output_tokens": 0},
-                note=f"Live call failed — drill mode used. {detail}",
-            )
+        return (
+            f"Official {gem.provider_label} key is not configured — answered via "
+            f"{route.provider_label} fallback."
+        )
 
     def _expert_record(
         self,
@@ -168,14 +198,33 @@ class CouncilEngine:
         usage: dict[str, Any],
         *,
         note: str = "",
+        route: ProviderRoute | None = None,
     ) -> dict[str, Any]:
+        if route is not None:
+            provider = route.provider_label
+            model = route.model
+            protocol = route.call_gem.protocol
+            provider_id = route.provider
+            route_name = route.mode
+            fallback = route.fallback
+        else:
+            provider = gem.provider_label
+            model = gem.model()
+            protocol = gem.protocol
+            provider_id = gem.provider
+            route_name = "drill"
+            fallback = False
         return {
             "gem_id": gem.id,
             "name": gem.name,
             "role": gem.role,
-            "provider": gem.provider_label,
-            "model": gem.model(),
-            "protocol": gem.protocol,
+            "provider": provider,
+            "provider_id": provider_id,
+            "official_provider": gem.provider_label,
+            "model": model,
+            "protocol": protocol,
+            "route": route_name,
+            "fallback": fallback,
             "color": gem.color,
             "color_deep": gem.color_deep,
             "weight": round(weight, 4),
@@ -197,8 +246,12 @@ class CouncilEngine:
             "name": gem.name,
             "role": gem.role,
             "provider": gem.provider_label,
+            "provider_id": gem.provider,
+            "official_provider": gem.provider_label,
             "model": gem.model(),
             "protocol": gem.protocol,
+            "route": "unavailable",
+            "fallback": False,
             "color": gem.color,
             "color_deep": gem.color_deep,
             "weight": round(weight, 4),
@@ -278,4 +331,3 @@ class CouncilEngine:
         if current and current.get("status") == "open":
             self.store.update_incident(incident["id"], {"status": "triaging", "updated_at": utc_now()})
         return run
-

@@ -62,7 +62,7 @@
             <span class="status-dot"></span>
             <span id="live-pill-text">Loading council…</span>
           </div>
-          <span class="version">GEMS v0.2.0 · local-first</span>
+          <span class="version">GEMS v0.3.0 · access controlled</span>
         </div>
       </aside>
 
@@ -76,6 +76,15 @@
             <span class="topbar-page" id="page-title">Overview</span>
           </div>
           <div class="topbar-actions">
+            <span class="user-chip" id="user-chip" hidden>
+              <span class="user-avatar" id="user-avatar" aria-hidden="true"></span>
+              <span class="user-meta">
+                <span class="user-name" id="user-name"></span>
+                <span class="user-role" id="user-role"></span>
+              </span>
+              <a class="user-admin-link" id="admin-link" href="admin" hidden>Admin</a>
+              <button class="btn btn-ghost btn-tiny" id="logout-btn" type="button">Sign out</button>
+            </span>
             <span class="mode-badge" id="global-mode"><span class="status-dot"></span><span id="global-mode-text">Loading</span></span>
             <a class="btn btn-primary btn-small topbar-cta" href="#/council">
               <span>Convene the council</span>
