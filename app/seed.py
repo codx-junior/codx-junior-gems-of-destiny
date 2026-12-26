@@ -64,9 +64,9 @@ def build_seed_incidents(now: datetime | None = None) -> list[dict[str, Any]]:
                 "sign-in from a new location shortly afterwards."
             ),
             indicators=[
-                "payroll-secure-check.com",
-                "https://payroll-secure-check.com/sso/verify",
-                "finance@payroll-secure-check.com",
+                "payroll-secure-check.example",
+                "https://payroll-secure-check.example/sso/verify",
+                "finance@payroll-secure-check.example",
             ],
         ),
         incident(
@@ -189,9 +189,9 @@ SAMPLES: list[dict[str, Any]] = [
             "gateway shows similar messages to four other finance users."
         ),
         "indicators": [
-            "supplier-portal-billing.com",
-            "https://supplier-portal-billing.com/login",
-            "billing@supplier-portal-billing.com",
+            "supplier-portal-billing.example",
+            "https://supplier-portal-billing.example/login",
+            "billing@supplier-portal-billing.example",
         ],
     },
     {
