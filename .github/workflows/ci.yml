@@ -35,3 +35,4 @@ jobs:
           node --check web/app.js
           node --check web/admin.js
           node --check web/login.js
+          node --check web/theme.js

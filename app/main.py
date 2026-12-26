@@ -117,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     public_paths = {
         "/login",
         "/login.js",
+        "/theme.js",
         "/styles.css",
         "/favicon.svg",
         "/api/auth/login",
@@ -140,7 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def auth_gate(request: Request, call_next):
         path = request.url.path
-        if path in public_paths:
+        if path in public_paths or path.startswith("/fonts/"):
             return await call_next(request)
         session = await _session_from_request(request)
         if session is None:

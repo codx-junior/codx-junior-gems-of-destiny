@@ -83,7 +83,7 @@ the target.
 | Other headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, restrictive `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`. |
 | Input limits | Security: 140-character titles/assets, 6,000-character descriptions, 30 indicators. Open council: 160-character title, 6,000-character question, 4,000-character context. Allowed enum values. |
 | Secure defaults | UI defaults to "Best available": official provider → fallback provider → drill. No provider call happens without a configured official or fallback key. |
-| Supply chain | Backend: FastAPI, uvicorn, httpx, pydantic. Frontend: zero dependencies. Container runs as UID 1001. |
+| Supply chain | Backend: FastAPI, uvicorn, httpx, pydantic. Frontend: zero JS dependencies; self-hosted fonts. Container runs as UID 1001. |
 
 ## Prompt injection and model trust
 

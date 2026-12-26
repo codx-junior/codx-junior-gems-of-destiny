@@ -83,7 +83,9 @@ open-topic JSON
 | `web/app.js` | Hash-routed SPA, no framework, no build step |
 | `web/admin.html`, `web/admin.js` | Admin page: account overview, provider keys, and council model management |
 | `web/login.html`, `web/login.js` | Sign-in page |
+| `web/theme.js` | Synchronous light/dark bootstrap, system-preference default, saved preference, and toggle wiring |
 | `web/styles.css` | Visual system and responsive layout |
+| `web/fonts/` | Self-hosted Inter, Inter Tight, and JetBrains Mono files with their OFL texts |
 
 ## The roster is open; the gate is soft
 
@@ -415,6 +417,13 @@ bundler. It computes its API root from `window.location.pathname`, so it works a
 behind the stripped `/gems-of-destiny/` prefix. A `currentScript`-free classic script is used
 deliberately.
 
+The visual system follows the codx-junior product language in both modes. `theme.js` runs
+synchronously in the document head, so the saved theme (or `prefers-color-scheme` when there is no
+saved choice) is on `<html>` before the first paint. Toggle controls in the top bar and auth cards
+emit `data-theme`, update the theme-color meta tag, and persist the chosen mode in `localStorage`
+under `infinity-theme`; no preference is sent to the API. All surfaces, accents, status tones, and
+the orbit are CSS custom properties with light and dark pairs.
+
 `/login` and `/admin` are separate server-served pages. `/admin` is admin-only and combines the
 account overview, provider-key manager, and council-model manager. Model icons are provider marks
 rendered inline from the provider id, so a custom model gets its provider's icon automatically.
@@ -428,7 +437,8 @@ Security-relevant choices:
 - all model/incident text is escaped before entering `innerHTML`;
 - all API keys stay server-side; the roster only exposes env var names and a configured flag;
 - the CSP allows same-origin scripts only (plus inline styles for the dynamic orbit/model styling);
-- no external fonts, images, analytics, or CDNs are requested.
+- Inter, Inter Tight, and JetBrains Mono are self-hosted; no external fonts, images, analytics, or
+  CDNs are requested.
 
 The inline `style` attributes are intentional (model colors, ring progress) and covered by
 `style-src 'unsafe-inline'`. Scripts are external only.

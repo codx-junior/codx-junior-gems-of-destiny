@@ -202,6 +202,9 @@ def test_static_app_and_security_headers(client: TestClient):
     page = client.get("/")
     assert page.status_code == 200
     assert "Infinity" in page.text
+    assert "codx-junior" in page.text
+    assert 'data-theme-toggle' in page.text
+    assert 'src="theme.js"' in page.text
     csp = page.headers["content-security-policy"]
     assert "script-src 'self'" in csp
     assert "object-src 'none'" in csp
@@ -212,5 +215,10 @@ def test_static_app_and_security_headers(client: TestClient):
     assert script.status_code == 200
     assert "Convene the council" in script.text
     assert client.get("/favicon.svg").status_code == 200
+    theme = client.get("/theme.js")
+    assert theme.status_code == 200
+    assert "infinity-theme" in theme.text
+    assert "prefers-color-scheme" in theme.text
+    assert client.get("/fonts/inter-latin.woff2").status_code == 200
     api_headers = client.get("/api/health").headers
     assert api_headers["cache-control"] == "no-store"

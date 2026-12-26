@@ -20,8 +20,12 @@ def test_anonymous_requests_are_gated(anonymous_client: TestClient):
     assert redirect.status_code == 303
     assert redirect.headers["location"].startswith("login?next=")
     # The sign-in page and its assets must stay reachable.
-    assert anonymous_client.get("/login").status_code == 200
+    login_page = anonymous_client.get("/login")
+    assert login_page.status_code == 200
+    assert "data-theme-toggle" in login_page.text
     assert anonymous_client.get("/login.js").status_code == 200
+    assert anonymous_client.get("/theme.js").status_code == 200
+    assert anonymous_client.get("/fonts/inter-latin.woff2").status_code == 200
     assert anonymous_client.get("/styles.css").status_code == 200
 
 
@@ -62,7 +66,10 @@ def test_admin_accounts_never_expose_passwords(admin_client: TestClient):
     assert accounts["admin"] == {"username": "admin", "role": "admin"}
     assert accounts["analyst"] == {"username": "analyst", "role": "user"}
     assert "password" not in str(body).lower()
-    assert admin_client.get("/admin").status_code == 200
+    page = admin_client.get("/admin")
+    assert page.status_code == 200
+    assert 'data-theme-toggle' in page.text
+    assert 'src="theme.js"' in page.text
 
 
 def test_no_registration_endpoint(client: TestClient):

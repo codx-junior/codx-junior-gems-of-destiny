@@ -52,6 +52,7 @@ outbound model calls.
 node --check web/app.js
 node --check web/admin.js
 node --check web/login.js
+node --check web/theme.js
 ```
 
 If you touched provider configuration or Docker files, also verify that
@@ -73,6 +74,10 @@ These constraints keep the project useful and trustworthy:
    unlabeled "live" output or imply that a fallback model is the official one.
 6. **Keep the frontend build-free.** The UI is plain HTML, CSS, and JavaScript
    served by FastAPI, with no runtime CDN dependency.
+7. **Design for both themes.** Use the CSS custom properties in `web/styles.css`
+   instead of literal colours, and check the light and dark modes before opening
+   a pull request. Theme choice is local to the browser and must never be sent to
+   the API.
 
 Architecture details live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the
 threat model and data-flow notes are in [docs/SECURITY.md](docs/SECURITY.md).

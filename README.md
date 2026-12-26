@@ -6,9 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 
-Infinity is an open-source **mixture of experts for defense and deliberation**.
-It convenes frontier AI model families as one council and gives them three ways
-to work:
+Infinity is an open-source **mixture of experts for defense and deliberation**
+from [codx-junior](https://github.com/codx-junior). It convenes frontier AI model
+families as one council and gives them three ways to work:
 
 - **Security incident → weighted verdict.** Every model reads the evidence
   through a defensive lens; the fusion core weighs their judgment, preserves
@@ -26,7 +26,17 @@ model uses its official provider first; when that route is unavailable it can
 fall back to Groq (or xAI, if configured). Every answer carries its route and
 fallback state.
 
-![Infinity command deck](docs/screenshots/command-deck.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/command-deck-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/command-deck-light.png">
+  <img alt="Infinity command deck in light mode" src="docs/screenshots/command-deck-light.png">
+</picture>
+
+The interface ships in **light and dark** and follows the codx-junior product
+language: Inter Tight display type, the magenta brand mark, cool neutral
+surfaces, and soft rounded cards. The sun/moon control in the top bar (and on
+the sign-in and administration cards) switches modes and remembers the choice
+in that browser. New visitors follow their operating system preference.
 
 ## Quick start
 
@@ -51,6 +61,10 @@ Open <http://127.0.0.1:8080/> and sign in. The development script creates
 `.venv`, installs dependencies on first run, and loads `.env` automatically.
 Nothing leaves the machine until a provider key is configured.
 
+The sign-in screen and command deck include a theme toggle. The default follows
+the visitor's `prefers-color-scheme`; a manual choice is stored locally and is
+never sent to the server.
+
 Run the checks:
 
 ```bash
@@ -58,6 +72,7 @@ Run the checks:
 node --check web/app.js
 node --check web/admin.js
 node --check web/login.js
+node --check web/theme.js
 ```
 
 The app seeds fictional incidents, topics, and sample runs into `GEMS_DATA_DIR`
@@ -86,9 +101,10 @@ workspace's Traefik network and serves the app under `/gems-of-destiny/`.
 
 | Security council | Open council |
 | --- | --- |
-| ![Fused verdict with routing weights, dissent, and playbook](docs/screenshots/council-record.png) | ![Coalition plan with round-two refinements and shared moves](docs/screenshots/coalition-plan.png) |
+| ![Fused verdict in light mode with routing weights, dissent, and playbook](docs/screenshots/council-record.png) | ![Coalition plan in dark mode with round-two refinements and shared moves](docs/screenshots/coalition-plan.png) |
 
-All screenshots use the built-in drill data. No live provider keys or real
+The security record is shown in light mode and the coalition plan in dark mode.
+All screenshots use the built-in drill data; no live provider keys or real
 incident data are involved.
 
 ## How it works
@@ -270,7 +286,7 @@ schemas are the source of truth.
 | Path | What it contains |
 | --- | --- |
 | `app/` | FastAPI app, council/coalition/tester engines, provider routing, dynamic registries, storage, auth |
-| `web/` | Dependency-free vanilla JS SPA; no build step or CDN runtime |
+| `web/` | Dependency-free vanilla JS SPA; light/dark theme bootstrap, self-hosted fonts, no build step or CDN runtime |
 | `tests/` | Pytest suite for routing, fusion, API, auth, providers, migrations, and the tester |
 | `docs/` | Architecture, threat model, API reference, and screenshots |
 | `scripts/dev.sh` | Local env loader, dependency bootstrap, and uvicorn launcher |
@@ -331,6 +347,10 @@ repository's MIT License.
 ## License
 
 MIT — see [`LICENSE`](LICENSE).
+
+The bundled Inter, Inter Tight, and JetBrains Mono fonts are licensed under the
+SIL Open Font License 1.1; see [`web/fonts/`](web/fonts/) for the license texts
+and sources.
 
 > The GitHub repository keeps its original `codx-junior-gems-of-destiny` slug
 > for continuity. The application and UI ship as Infinity.
