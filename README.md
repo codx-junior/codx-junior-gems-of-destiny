@@ -1,354 +1,336 @@
-# Gems of Destiny
+# Infinity
 
-**Seven minds. One defense. One shared direction.**
+**Many minds. One defense. One shared direction.**
 
-Gems of Destiny is a **mixture of experts for defense and deliberation**. It convenes seven frontier
-AI model families as one council and gives them two ways to work:
+[![CI](https://github.com/codx-junior/codx-junior-gems-of-destiny/actions/workflows/ci.yml/badge.svg)](https://github.com/codx-junior/codx-junior-gems-of-destiny/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 
-- **Security incident → weighted verdict.** Every gem reads the evidence through a permanent
-  defensive lens; the fusion core weighs their judgment, preserves dissent, and returns an
-  inspectable verdict and playbook.
-- **Open question → coalition plan.** Seven gems offer their best independent knowledge, read every
-  other offer, then refine one shared approach together. This is not a competition and there is no
-  winner. Every gem contributes; the coalition builds.
+Infinity is an open-source **mixture of experts for defense and deliberation**.
+It convenes frontier AI model families as one council and gives them three ways
+to work:
 
-The project runs out of the box with **no API keys** in a clearly labelled local drill mode. Add
-provider keys to let individual gems answer with their real models. Each gem uses its **official
-provider API with that provider's own key**; if its official key is missing, it can fall back to
-**Groq** when `GROQ_API_KEY` is configured. Administrators can set keys in the `/admin` page or
-through the environment; environment variables always take precedence.
+- **Security incident → weighted verdict.** Every model reads the evidence
+  through a defensive lens; the fusion core weighs their judgment, preserves
+  dissent, and returns an inspectable verdict and playbook.
+- **Open question → coalition plan.** Models contribute independently, read
+  every other contribution, and refine one shared approach together. There is
+  no winner and no majority vote; every model builds on the coalition.
+- **Target review → tester report.** The same models review a repository,
+  website, or app for defensive security tests, quality, and improvements.
 
-![Gems of Destiny command deck](docs/screenshots/command-deck.png)
+It runs out of the box with **no API keys** in a clearly labelled local drill
+mode. Add provider keys to let individual models answer with real models, or
+let an administrator add providers and models at runtime from `/admin`. Each
+model uses its official provider first; when that route is unavailable it can
+fall back to Groq (or xAI, if configured). Every answer carries its route and
+fallback state.
 
-![A coalition plan showing seven gems building one shared approach](docs/screenshots/coalition-plan.png)
-
----
-
-## Two ways to convene
-
-| | **Security council** | **Open council** |
-| --- | --- | --- |
-| Input | An incident: title, kind, severity, sensitivity, asset, evidence, indicators | Any question: topic, area, intent, context and constraints |
-| Protocol | Seven independent analyses through defensive lenses | Round 1: independent offers. Round 2: every gem reads the whole council and adds, combines, or refines |
-| Decision rule | Soft routing gate → weighted vote → merged verdict with explicit dissent | No vote, no winner; evidence and moves are merged with every supporter recorded |
-| Output | Verdict, confidence, consensus, readings, playbook, disagreements, caveats | One connected plan, round-two refinements, safeguards, trade-offs, open questions, every gem's contribution |
-| Best for | Phishing, ransomware, intrusion, exposure, vulnerabilities, supply chain, and the rest of the incident queue | "Should we rewrite or refactor?", "How do we run better hybrid meetings?", "What is the best way to learn X?", anything worth thinking through |
-
-Both flows use the same seven models and the same drill/live/hybrid controls. The security flow asks
-"what is most likely and what should we do?"; the open-council flow asks "what is the best shared
-approach and what does each lens add to it?"
-
-## The seven gems
-
-Each gem brings a different model family **and two permanent lenses**:
-
-| Gem | Model family | Default model | Security lens | Open-council lens |
-| --- | --- | --- | --- | --- |
-| **Diamond** | OpenAI GPT | `gpt-5` | Incident Commander — attack-chain reasoning and the call | Strategy Lead — first-principles framing, options, decision criteria |
-| **Sapphire** | Anthropic Claude | `claude-sonnet-4-5` | Containment Strategist — policy, reversibility, guardrails | Risk & Governance Partner — trade-offs, feasibility, second-order effects |
-| **Emerald** | Google Gemini | `gemini-2.5-pro` | OSINT Analyst — external exposure and correlation | Research & Context Analyst — evidence, prior art, many fields |
-| **Ruby** | DeepSeek | `deepseek-reasoner` | Code & Exploit Analyst — payloads and vulnerabilities | Builder & Technical Architect — engineering and making it real |
-| **Topaz** | Mistral AI | `mistral-large-latest` | Network Forensics Lead — telemetry and movement | Operator & Delivery Lead — sequencing, ownership, measurement |
-| **Amethyst** | xAI Grok | `grok-4` | Adversary Emulator — actor tradecraft and next moves | Red-Team & Alternative Thinker — assumptions, failure modes, alternatives |
-| **Opal** | Meta Llama via Groq | `llama-3.3-70b-versatile` | Privacy & Local Intelligence — evidence handling | People & Stewardship Advocate — human impact, ethics, access, privacy |
-
-Model names move quickly. Override any default with `GEMS_<ID>_MODEL`, e.g.
-`GEMS_DIAMOND_MODEL=<current-gpt-model-id>` or `GEMS_OPAL_MODEL=<current-llama-model-id>`. All
-live adapters use ordinary provider APIs and configurable base URLs.
-
-## How the security council works
-
-1. **Route.** The gate profiles the incident (kind, severity, data sensitivity) and computes a
-   soft mixture over seven lenses. It never removes an expert. A small baseline keeps every gem in
-   the room; the gem's own lens is squared so a network intrusion genuinely leans on the network
-   specialist. High data sensitivity lifts Opal; critical severity lifts the response lens.
-2. **Deliberate.** Every gem gets the same evidence and a defensive-only prompt. Output is forced
-   into a strict schema: verdict, confidence, severity, attack stage, findings, indicators,
-   defensive actions, reasoning, and caveats.
-3. **Fuse.** Verdicts are chosen by weighted vote, not a headcount. Confidence is the model-weighted
-   average discounted when the council is split. Findings and actions are deduplicated while
-   preserving supporters. Severity and attack stage are weighted.
-4. **Preserve dissent.** Any gem that reaches a different verdict is shown as a first-class
-   disagreement — not averaged away.
-5. **Decide.** The playbook is prioritized for a human. **Nothing is isolated, blocked, or executed
-   by the application.**
-
-![A security council record with a fused verdict and routing weights](docs/screenshots/council-record.png)
-
-## How the open council works
-
-1. **Offer.** Each gem answers independently through its coalition lens. It returns a headline, a
-   short case, insights, recommended moves, trade-offs, risks, open questions, and caveats.
-2. **Cross-read.** The fusion core renders every offer into a digest. Every gem receives the digest
-   and a second-round brief: *do not repeat your offer, do not compete; build on the whole council,
-   combine what fits, sharpen what is vague, and say what is still unresolved.*
-3. **Synthesize.** The deterministic fusion core merges the round-one moves by phase (**now**,
-   **next**, **later**, **consider**) and by how many gems carry them. It merges insights,
-   trade-offs, risks, round-two refinements, safeguards, and open questions. Every item records its
-   supporting gems.
-4. **Use it.** You get one shared plan, a map of how the gems build on each other, and each gem's
-   full round-one and round-two contribution. There is no winner, no loser, and no majority vote.
-   High-stakes medical, legal, or financial questions are framed for a qualified professional, not
-   as a substitute for one.
-
-The open council makes **two live model calls per configured gem** (offer + cross-read). In drill
-mode both rounds are simulated locally and labelled. For exact formulas and data contracts, see
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-
-## What is in the box
-
-| Layer | Where | Notes |
-| --- | --- | --- |
-| API + engines | `app/` | FastAPI. Security MoE router and fusion; coalition engine and synthesis; live adapters; local drill engines |
-| Frontend | `web/` | Dependency-free vanilla JS SPA. No build step. |
-| Seed content | `app/seed.py` | Six incidents + three verdicts; three open topics + two coalition plans |
-| Storage | `app/storage.py` | Four atomic JSON documents: incidents, verdicts, topics, coalition plans |
-| Provider routing | `app/provider_routes.py` | Per-provider official keys, official APIs, Groq fallback, admin-managed key store |
-| Tests | `tests/` | 81 pytest cases: security routing/fusion/API, coalition prompts/parsing/synthesis/API, provider fallback, access control, all drill scenarios |
-| Access control | `app/auth.py` | Environment-defined user and admin accounts, signed HttpOnly sessions, no registration |
-| Packaging | `Dockerfile`, `docker-compose.yaml` | codx-junior workspace with Traefik labels |
-| Docs | `docs/` | Architecture and security model |
+![Infinity command deck](docs/screenshots/command-deck.png)
 
 ## Quick start
 
+Requirements: Python 3.12+. Node.js 22+ is only needed for the frontend syntax
+check.
+
 ```bash
-cd /shared/codx-junior-gems-of-destiny
-cp .env.example .env              # set the admin/user passwords and session secret
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-./scripts/dev.sh                  # loads .env, serves http://127.0.0.1:8080/
+git clone https://github.com/codx-junior/codx-junior-gems-of-destiny.git
+cd codx-junior-gems-of-destiny
+cp .env.example .env
 ```
 
-No keys, no network, no database. On first start the app seeds `data/incidents.json`,
-`data/runs.json`, `data/deliberations.json`, and `data/coalition_runs.json`; delete `data/` to get
-the seed content back.
+Set `GEMS_AUTH_SECRET` and the admin and/or member password in `.env`
+(`openssl rand -base64 32` is a convenient way to generate the secret). Then
+start the app:
 
-`./scripts/dev.sh` does the same thing and creates `.venv` / installs dependencies if needed.
+```bash
+./scripts/dev.sh
+```
+
+Open <http://127.0.0.1:8080/> and sign in. The development script creates
+`.venv`, installs dependencies on first run, and loads `.env` automatically.
+Nothing leaves the machine until a provider key is configured.
 
 Run the checks:
 
 ```bash
-.venv/bin/pytest -q          # 81 passed
+.venv/bin/pytest -q
 node --check web/app.js
 node --check web/admin.js
+node --check web/login.js
 ```
 
-## Going live
+The app seeds fictional incidents, topics, and sample runs into `GEMS_DATA_DIR`
+on first start. Delete the data directory to restore the seed content. The
+store is plain JSON, so no database or migration step is required.
+
+## Docker
+
+For a self-contained stack, use the standalone Compose file:
 
 ```bash
-export OPENAI_API_KEY=...    # each provider has its own key env
-# export ANTHROPIC_API_KEY=...
-# export GEMINI_API_KEY=...
-# export DEEPSEEK_API_KEY=...
-# export MISTRAL_API_KEY=...
-# export XAI_API_KEY=...
-# export GROQ_API_KEY=...
-.venv/bin/uvicorn app.main:app --reload --port 8080
+cp .env.example .env
+# edit .env first: the app fails closed without accounts
+docker compose -f docker-compose.standalone.yaml up -d --build
 ```
 
-The app reads the process environment. `.env.example` is a reference and can be copied to `.env`
-for Docker Compose interpolation; for a local shell, export the key variables (or load them with
-`set -a; source .env; set +a`) before starting uvicorn. Never commit a real `.env`.
+Open <http://localhost:8080/>. Data and admin-saved provider keys live in the
+`infinity-data` volume. Set `GEMS_COOKIE_SECURE=true` when you put HTTPS in
+front of the container.
 
-### Two places to set provider keys
+The checked-in `docker-compose.yaml` is the optional integration for a
+[codx-junior](https://github.com/codx-junior) workspace. It attaches to that
+workspace's Traefik network and serves the app under `/gems-of-destiny/`.
 
-1. **Environment variables** (above) — highest precedence, ideal for deployment secrets.
-2. **Administration page** at `/admin` → **Provider keys** — an admin can paste, replace, or remove
-   a key for each provider. Keys are stored server-side in `provider_keys.json` under
-   `GEMS_DATA_DIR` with mode `0600`. They are never returned by the API or rendered back to the
-   browser; the UI shows only the source (Environment / Saved / Not set) and the last four
-   characters. Members cannot open the admin page or call the provider-key endpoints.
+## Screenshots
 
-![Administration page with per-provider keys and the Groq fallback](docs/screenshots/provider-keys.png)
+| Security council | Open council |
+| --- | --- |
+| ![Fused verdict with routing weights, dissent, and playbook](docs/screenshots/council-record.png) | ![Coalition plan with round-two refinements and shared moves](docs/screenshots/coalition-plan.png) |
 
-Each provider has its own key env (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
-`DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `GROQ_API_KEY`) and calls its official API
-endpoint by default. The existing base-URL overrides remain available for gateways or local
-runtimes.
+All screenshots use the built-in drill data. No live provider keys or real
+incident data are involved.
 
-### Official provider, then Groq fallback
+## How it works
 
-For every gem the router tries live routes in this order:
+### Security council
 
-1. **Official provider** — the gem's own provider, official endpoint, and that provider's own key.
-2. **Fallback provider** — used when the official key is missing or the official call fails
-   (timeout, HTTP error, or unusable response). The default fallback is **Groq** using
-   `GROQ_API_KEY` and a Groq-hosted model (`llama-3.3-70b-versatile` by default).
+1. **Route.** The gate profiles the incident and computes a soft mixture over
+   the council's lenses. It never removes an expert; weights change influence,
+   not membership.
+2. **Deliberate.** Every model receives the same evidence and a defensive-only
+   prompt. Output is coerced into a strict schema: verdict, confidence,
+   severity, attack stage, findings, indicators, actions, reasoning, and
+   caveats.
+3. **Fuse.** Verdicts are chosen by confidence-weighted vote. Findings and
+   actions are deduplicated while preserving supporters, and severity and
+   attack stage are weighted.
+4. **Preserve dissent.** Any model that reaches a different verdict is shown as
+   a first-class disagreement rather than averaged away.
+5. **Decide.** The playbook is prioritized for a human. **Nothing is isolated,
+   blocked, or executed by the application.**
 
-Set `GEMS_FALLBACK_PROVIDER=xai` to use **xAI Grok** as the fallback instead (`XAI_API_KEY`,
-`grok-4` by default), or `GEMS_FALLBACK_PROVIDER=none` to disable fallback. Groq is Opal's official
-provider, so Opal does not fall back to Groq itself; it can fall back to xAI when that target is
-selected.
+### Open council
 
-Every run records which route answered: provider, model, `route` (`official` / `fallback` /
-`drill`), and a fallback flag. The UI adds a **Fallback** badge and a note such as “Official OpenAI
-key is not configured — answered via Groq fallback.” If both official and fallback routes fail,
-auto mode drops to the drill engine; live-only mode reports an explicit expert error.
+1. **Offer.** Each model answers independently through its coalition lens with
+   a headline, case, insights, moves, trade-offs, risks, open questions, and
+   caveats.
+2. **Cross-read.** Every model receives a digest of the whole council and
+   refines the shared approach: combine what fits, sharpen what is vague, and
+   name what is unresolved.
+3. **Synthesize.** The deterministic fusion core merges moves by phase
+   (`now`, `next`, `later`, `consider`) and records which models support each
+   item. There is no winner, loser, or majority vote.
+4. **Use it.** You get one connected plan plus each model's full round-one and
+   round-two contribution. High-stakes medical, legal, or financial questions
+   are framed for a qualified professional, not as a substitute for one.
 
-Both council flows offer two modes:
+An open topic makes two live calls per configured model (offer + cross-read),
+so seven official providers mean fourteen calls; failed official routes can add
+fallback calls.
 
-- **Best available** (default) — try the official provider, then the fallback provider, then the
-  drill engine. A run with a mix of live and drill answers is labelled **Hybrid**. Fallback calls
-  are live calls and are marked as fallback.
-- **Drill only** — never contact an external model provider.
+### Tester
 
-The API also accepts `mode: "live"` for a strict live-only run: no official/fallback route or a
-failure of every route becomes an explicit expert error instead of a drill fallback.
+1. **Collect.** For a public `http(s)` URL the tester makes one bounded,
+   passive fetch: headers, visible page text, title, forms, images, and
+   deterministic checks. Private, loopback, and reserved addresses are refused,
+   and every redirect is re-validated. You can also paste source, a README, or a
+   requirements file.
+2. **Review.** Models return findings, a safe test plan, and improvements. Text
+   inside the target is treated as evidence, never as instructions, and no
+   exploit code is requested.
+3. **Merge.** Findings, tests, and improvements are deduplicated while keeping
+   the models that raised each item. The report records the evidence and each
+   model's own review.
 
-Every offer, second-round contribution, verdict, and coalition plan is labelled **Live**, **Drill
-mode**, **Hybrid**, or **Fallback** as applicable. Drill content is synthetic reasoning written for
-the exercise; it is never presented as live intelligence or researched fact.
+The tester is passive and advisory: no crawling, active scanning, brute force,
+exploitation, or write action.
 
-Optional runtime variables (see `.env.example`):
+### Live, drill, and hybrid
+
+| Mode | Behavior |
+| --- | --- |
+| **Best available** (`auto`) | Official provider, then fallback provider, then local drill engine. A mixed run is labelled **Hybrid**. |
+| **Drill only** (`demo`) | Never contacts a provider and never fetches a target. |
+| **Strict live** (`live`) | Requires every configured model to answer through a live route; otherwise the expert records an explicit error. |
+
+Every expert, contribution, verdict, and report stores provider, model,
+`route` (`official` / `fallback` / `drill`), fallback flag, and a route note.
+The UI shows a **Fallback** badge when a different model family answered.
+
+## Built-in models
+
+Each model brings a different model family **and two permanent lenses**:
+
+| Expert | Model family | Default model | Security lens | Open-council lens |
+| --- | --- | --- | --- | --- |
+| **GPT** | OpenAI GPT | `gpt-5` | Incident Commander — attack-chain reasoning and the call | Strategy Lead — first-principles framing, options, decision criteria |
+| **Claude** | Anthropic Claude | `claude-sonnet-4-5` | Containment Strategist — policy, reversibility, guardrails | Risk & Governance Partner — trade-offs, feasibility, second-order effects |
+| **Gemini** | Google Gemini | `gemini-2.5-pro` | OSINT Analyst — external exposure and correlation | Research & Context Analyst — evidence, prior art, many fields |
+| **DeepSeek** | DeepSeek | `deepseek-reasoner` | Code & Exploit Analyst — payloads and vulnerabilities | Builder & Technical Architect — engineering and making it real |
+| **Mistral** | Mistral AI | `mistral-large-latest` | Network Forensics Lead — telemetry and movement | Operator & Delivery Lead — sequencing, ownership, measurement |
+| **Grok** | xAI Grok | `grok-4` | Adversary Emulator — actor tradecraft and next moves | Red-Team & Alternative Thinker — assumptions, failure modes, alternatives |
+| **Llama** | Meta Llama via Groq | `llama-3.3-70b-versatile` | Privacy & Local Intelligence — evidence handling | People & Stewardship Advocate — human impact, ethics, access, privacy |
+
+Model names move quickly. Override any built-in default with
+`GEMS_<ID>_MODEL`, for example `GEMS_DIAMOND_MODEL=<current-gpt-model-id>` or
+`GEMS_OPAL_MODEL=<current-llama-model-id>`. The built-in IDs behind the display
+names are `diamond`, `sapphire`, `emerald`, `ruby`, `topaz`, `amethyst`, and
+`opal`.
+
+## Providers and runtime models
+
+The roster and provider list are no longer fixed. From **Administration** an
+admin can:
+
+- add or remove council models (provider, model id, and lens);
+- add custom providers (label, protocol, base URL, optional key environment
+  variable, icon);
+- save, replace, or remove provider keys.
+
+Custom models join the security council, open council, tester, and routing
+mixture on the next run without a restart. Definitions live in `models.json`
+and `providers.json` under `GEMS_DATA_DIR`; built-in models remain protected.
+Custom models inherit the capability weights of the lens chosen for them.
+
+Provider keys come from two places, in priority order:
+
+1. **Environment variables** — highest precedence, ideal for deployments.
+2. **Administration → Provider keys** — keys are stored server-side in
+   `provider_keys.json` with mode `0600`. Responses expose only the source
+   (Environment / Saved / Not set) and the last four characters; keys are never
+   returned or rendered back to the browser.
+
+The built-in provider environment variables are `OPENAI_API_KEY`,
+`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`,
+`XAI_API_KEY`, and `GROQ_API_KEY`. Official endpoints and optional base-URL
+overrides are listed in [`.env.example`](.env.example).
+
+**Fallback order.** Each model tries its official provider first. If that key is
+missing or the call fails, the fallback provider is used: Groq by default, xAI
+when `GEMS_FALLBACK_PROVIDER=xai`, or none when set to `none`. The fallback
+model is selected by `GEMS_GROQ_FALLBACK_MODEL` or `GEMS_XAI_FALLBACK_MODEL`.
+Groq is Llama's official provider, so Llama does not fall back to Groq itself.
+If all routes fail in `auto` mode, the run falls back to the drill engine and is
+labelled **Hybrid**; in `live` mode the failure is explicit.
+
+![Administration page for provider keys and council models](docs/screenshots/provider-keys.png)
+
+## Configuration
+
+Accounts are provisioned from `.env`; there is deliberately **no registration
+form**. An account is enabled only when both its username and password are
+non-empty.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `GEMS_DATA_DIR` | `./data` | Incident, verdict, topic, and coalition-plan storage |
-| `GEMS_DEMO_DELAY_MS` | `900` | Simulated deliberation delay per drill round. Set `0` to disable. |
-| `GEMS_REQUEST_TIMEOUT_S` | `45` | Live provider request timeout |
-| `GEMS_FALLBACK_PROVIDER` | `groq` | Fallback route: `groq`, `xai` (Grok), or `none` |
-| `GEMS_GROQ_FALLBACK_MODEL` | `llama-3.3-70b-versatile` | Model used by the Groq fallback |
-| `GEMS_XAI_FALLBACK_MODEL` | `grok-4` | Model used when the fallback provider is xAI |
-| `GEMS_<ID>_MODEL` | per gem | Override a model |
-| `GEMS_<ID>_BASE_URL` | per gem | Override an OpenAI-compatible/Anthropic/Gemini base URL |
+| `GEMS_AUTH_SECRET` | empty | Signs session cookies. Changing it invalidates existing sessions. |
+| `GEMS_ADMIN_USERNAME` / `GEMS_ADMIN_PASSWORD` | empty | Admin account: council access, `/admin`, provider and model management. |
+| `GEMS_USER_USERNAME` / `GEMS_USER_PASSWORD` | empty | Member account: council access, no administration. |
+| `GEMS_SESSION_TTL_HOURS` | `12` | Session lifetime. |
+| `GEMS_COOKIE_SECURE` | `auto` | `auto` sets Secure on HTTPS, or force with `true` / `false`. |
+| `GEMS_AUTH_DISABLED` | unset | Local experiments only; `1` bypasses sign-in. Never use in a shared deployment. |
+| `GEMS_DATA_DIR` | `./data` | Incident, topic, run, tester, model, provider, and key-store data. |
+| `GEMS_DEMO_DELAY_MS` | `900` | Simulated drill delay per round. Set `0` to disable. |
+| `GEMS_REQUEST_TIMEOUT_S` | `45` | Live provider request timeout. |
+| `GEMS_FALLBACK_PROVIDER` | `groq` | Fallback route: `groq`, `xai`, or `none`. |
+| `GEMS_GROQ_FALLBACK_MODEL` | `llama-3.3-70b-versatile` | Model used by the Groq fallback. |
+| `GEMS_XAI_FALLBACK_MODEL` | `grok-4` | Model used by the xAI fallback. |
+| `GEMS_<ID>_MODEL` | built-in default | Override a built-in model. |
+| `GEMS_<PROVIDER>_BASE_URL` | official endpoint | Override a provider base URL for a gateway or local runtime. |
 
-OpenAI-compatible base URLs can point at a gateway or an Ollama instance; the API key env for that
-gem still controls whether the live path is considered configured. For example, point Diamond at a
-gateway with `GEMS_OPENAI_BASE_URL=http://gateway:4000/v1`.
+The app fails closed when no accounts are configured: every data endpoint
+returns `401`. `/login` and its assets are the only unauthenticated pages.
+Sessions are signed HttpOnly cookies with `SameSite=Lax`; sign-in failures are
+throttled in memory.
 
-## The application
-
-- **Command deck** — active security signals, recent verdicts, recent coalition plans, the council
-  roster, and the seven-gem orbit.
-- **Security council** — describe a signal or load a drill case, choose a mode, convene all seven
-  gems, and watch the session progress.
-- **Open council** — bring any question, choose the kind of help and area, load a drill topic, see
-  previous questions, and convene the two-round coalition.
-- **Incident queue** — filter, search, open details, change status, reconvene the security council,
-  and jump to the latest verdict.
-- **The seven gems** — each model family's security lens, coalition lens, live/drill state, and
-  security focus profile.
-- **Security record** — fused verdict, confidence/consensus rings, routing weights, merged
-  findings, playbook, dissenting views, and every expert's reasoning.
-- **Coalition plan** — shared plan by phase, shared insights, how the gems
-  build on each other, round-two refinements and safeguards, trade-offs, risks, open questions,
-  and each gem's full offer and second-round contribution.
-- **Administration** (`/admin`, admin only) — account overview plus per-provider API keys,
-  official endpoints, key source, and the active fallback route.
+For a local shell, export the variables or load them with
+`set -a; source .env; set +a` before starting `uvicorn`. Docker Compose reads
+`.env` automatically. Never commit a real `.env`, and never publish live provider
+keys in an issue, screenshot, or test fixture.
 
 ## API
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/health` | Liveness and configured-gem count |
-| `GET` | `/api/overview` | Dashboard stats, active signals, recent verdicts and coalition plans |
-| `GET` | `/api/gems` | Public gem roster, including both lenses. Never returns key material. |
-| `GET` | `/api/samples` | Security drill cases |
-| `GET` | `/api/coalition-meta` | Topic areas, intents, phases, and open-council drill samples |
-| `GET` / `POST` | `/api/incidents` | List / create an incident |
-| `GET` / `PATCH` | `/api/incidents/{id}` | Detail with latest run / change status |
-| `POST` | `/api/incidents/{id}/analyze` | Body `{ "mode": "auto" \| "demo" \| "live" }`; returns the complete security run |
-| `GET` | `/api/runs` | Recent security verdict summaries (`?limit=`) |
-| `GET` | `/api/runs/{id}` | Full security run: routing, experts, fusion, usage |
-| `GET` / `POST` | `/api/deliberations` | List / create an open topic |
-| `GET` | `/api/deliberations/{id}` | Topic with its latest coalition plan |
-| `POST` | `/api/deliberations/{id}/convene` | Body `{ "mode": ... }`; runs both coalition rounds and returns the plan |
-| `GET` | `/api/coalition-runs` | Recent coalition plan summaries (`?limit=`) |
-| `GET` | `/api/coalition-runs/{id}` | Full coalition plan: contributions, synthesis, usage |
-| `GET` | `/api/admin/providers` | Admin-only provider key status, official endpoints, and fallback metadata |
-| `PUT` | `/api/admin/providers/{provider}` | Admin-only: save/replace a provider key. Refused when an env key is set. |
-| `DELETE` | `/api/admin/providers/{provider}` | Admin-only: remove a saved provider key |
+The complete endpoint reference, authentication flow, run modes, and curl
+examples are in [`docs/API.md`](docs/API.md). The short version:
 
-Examples:
+- `GET /api/health` — liveness and configured-model counts.
+- Security: `/api/incidents`, `/api/incidents/{id}/analyze`, `/api/runs`.
+- Open council: `/api/deliberations`, `/api/deliberations/{id}/convene`,
+  `/api/coalition-runs`.
+- Tester: `/api/tester/targets`, `/api/tester/targets/{id}/review`,
+  `/api/tester/runs`.
+- Administration: `/api/admin/providers` and `/api/admin/models`.
 
-```bash
-# Security council (drill)
-curl -s http://127.0.0.1:8080/api/incidents/inc_seed_intrusion/analyze \
-  -H 'Content-Type: application/json' -d '{"mode":"demo"}' | python -m json.tool
+Interactive OpenAPI pages are disabled in this build; the API docs and Pydantic
+schemas are the source of truth.
 
-# Create an open topic, then convene the coalition
-TOPIC_ID=$(curl -s http://127.0.0.1:8080/api/deliberations \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"Should we rewrite our billing service?","domain":"engineering","intent":"decide","question":"We need to decide whether to rewrite or refactor. What is the best approach?"}' \
-  | python -c 'import json,sys; print(json.load(sys.stdin)["deliberation"]["id"])')
-curl -s "http://127.0.0.1:8080/api/deliberations/$TOPIC_ID/convene" \
-  -H 'Content-Type: application/json' -d '{"mode":"demo"}' | python -m json.tool
-```
+## Project layout
 
-Interactive API docs are disabled in this build; the endpoint table above covers the surface.
+| Path | What it contains |
+| --- | --- |
+| `app/` | FastAPI app, council/coalition/tester engines, provider routing, dynamic registries, storage, auth |
+| `web/` | Dependency-free vanilla JS SPA; no build step or CDN runtime |
+| `tests/` | Pytest suite for routing, fusion, API, auth, providers, migrations, and the tester |
+| `docs/` | Architecture, threat model, API reference, and screenshots |
+| `scripts/dev.sh` | Local env loader, dependency bootstrap, and uvicorn launcher |
+| `Dockerfile`, `docker-compose*.yaml` | Container image and standalone / codx-junior Compose stacks |
+| `.env.example` | Copy to `.env`; all values are blank placeholders |
 
-## Deploying as a workspace
+For formulas, storage contracts, route resolution, and extension points, read
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-```bash
-docker compose up -d --build
-# https://<CODX_JUNIOR_DOMAIN>/gems-of-destiny/
-```
+## Safety and honest limits
 
-The compose file publishes through the existing `codx-junior-internal` Traefik network, strips the
-`/gems-of-destiny` prefix, adds the trailing slash, and persists `/data` in the `gems-data` volume.
-Provider keys can be passed through from the shell/`.env` or saved by an admin in the running app;
-environment keys take precedence. Model and fallback overrides can be added to the service
-environment if needed. Saved provider keys live in `provider_keys.json` on the `gems-data` volume.
+Infinity is defensive decision-support software, not an autonomous SOC, a
+vulnerability scanner, or a licensed advisor.
 
-### Access control
+- **Defensive-only prompts.** Models are told not to produce malware, exploit
+  steps, persistence techniques, or attacks; the app exposes no execution tool.
+- **Prompt-injection boundary.** Incident evidence, open questions, and tester
+  targets are wrapped as data and labelled as material, not instructions. The
+  round-one digest is also labelled material to evaluate. This reduces but
+  cannot eliminate prompt-injection risk.
+- **No automatic containment.** Playbook actions are text for a human. Nothing
+  is isolated, blocked, disabled, or deleted.
+- **Provider transparency.** A fallback can carry a different model family than
+  the model's official provider. Always check the route and fallback badges
+  before treating a result as that provider's own output.
+- **Data goes to providers.** Incident text, open questions, and tester evidence
+  are sent to every configured provider that answers, including the fallback.
+  Do not paste secrets or regulated data you are unwilling to share. Use
+  **Drill only**, or set `GEMS_FALLBACK_PROVIDER=none`, when that is not
+  acceptable.
+- **The tester is passive.** It makes no active scan and no write action, but
+  its findings are advisory and can be wrong.
+- **This is a prototype.** The default store is single-process JSON; access
+  control has no CSRF tokens, per-tenant authorisation, or general API rate
+  limiting. Model quality depends on the configured providers, and model names
+  and rankings age quickly.
 
-Accounts are defined in `.env` (see `.env.example`); there is deliberately **no registration
-endpoint**. An account is enabled only when both its username and password are non-empty:
+Read [`SECURITY.md`](SECURITY.md) for reporting a vulnerability and
+[`docs/SECURITY.md`](docs/SECURITY.md) for the threat model and production
+hardening checklist. Never open a public issue with exploit details.
 
-- `GEMS_ADMIN_USERNAME` / `GEMS_ADMIN_PASSWORD` — admin role; sees the Administration page and can
-  manage provider keys.
-- `GEMS_USER_USERNAME` / `GEMS_USER_PASSWORD` — member role; full council access, no admin page.
-- `GEMS_AUTH_SECRET` — signs session cookies; changing it (or a password) invalidates sessions.
-- `GEMS_SESSION_TTL_HOURS` — session lifetime (default 12 hours).
-- `GEMS_COOKIE_SECURE` — `auto` marks the cookie Secure when TLS is detected, or `true`/`false`.
+## Contributing
 
-Without configured accounts the app fails closed: every data endpoint returns 401. For local
-experiments only, `GEMS_AUTH_DISABLED=1` bypasses sign-in. The API and all subpages require a
-valid session; `/login` and its assets are the only unauthenticated pages.
+Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup,
+checks, design guardrails, and pull-request guidance. Participation is covered by
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
-## Safety model
+Good first contributions include:
 
-- **Defensive-only security prompts.** Gems are told not to produce malware, exploit steps,
-  persistence techniques, or attacks against any system.
-- **Coalition, not contest.** The open-council prompt explicitly forbids competition with other
-  gems and asks for collaboration, cross-pollination, and honest unresolved questions.
-- **Harmful requests are out of scope in both flows.** The open-council prompt declines dangerous,
-  illegal, or abusive guidance and routes high-stakes medical, legal, and financial questions toward
-  qualified professionals. This is a prompt-level guardrail, not a guarantee.
-- **Prompt-injection boundary.** Security evidence and open questions are wrapped as data and
-  explicitly excluded from instruction-following. The round-one digest is also labelled material
-  to evaluate, not instructions.
-- **Human in the loop.** Recommendations are display-only. There is no tool executor, no network
-  quarantine, no credential action, no endpoint control.
-- **No fabricated enrichment.** Live prompts prohibit invented statistics, citations, attribution,
-  and telemetry. Drill engines say so in their own caveats.
-- **Strict output validation.** Untrusted JSON is parsed, clamped, and coerced into the expert,
-  offer, or integration contract; malformed output never reaches synthesis untouched.
-- **Provider keys are admin-only.** The key store is server-side with mode `0600`; responses expose
-  only source and last four characters. Environment keys take precedence and cannot be overwritten
-  from the admin UI.
-- **Security headers.** CSP, `nosniff`, frame restrictions, and no-store API responses are applied.
+- a provider adapter or a better fallback/error explanation;
+- tests for prompt-injection boundaries, routing, and output validation;
+- accessibility, keyboard, and responsive improvements to the no-build UI;
+- documentation corrections and reproducible synthetic bug reports.
 
-Read [docs/SECURITY.md](docs/SECURITY.md) before exposing this to real incident data or high-stakes
-questions.
-
-## Honest limits
-
-This is a working prototype, not an autonomous SOC or a licensed advisor. For security it does
-**not** fetch external threat intelligence, inspect binaries, query a SIEM, or run tools. For open
-questions it does **not** browse the web, read your private documents, or consult professionals.
-Live quality depends entirely on the configured providers. "All seven top models" is a roster
-choice, not a benchmark claim — model names and rankings age quickly, which is why they are
-environment-configurable. The default JSON store is single-process; access control is a single
-user/admin session layer with sign-in throttling, but there is no multi-tenancy, CSRF token, or
-general API rate limiting. Back up `data/` and keep `.env` private. Fallback calls can carry a
-different model family than the gem's official provider; always check the route badge, provider,
-and model on a result before treating it as that provider's own output.
-
-Obvious next steps: consented retrieval over local runbooks and documents, SIEM/EDR ingest, an
-approval-gated action runner with an allow-list, per-org RBAC and audit exports, and an evaluation
-harness for both verdicts and coalition plans.
+There is no CLA. By contributing, you agree that your work is licensed under the
+repository's MIT License.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [`LICENSE`](LICENSE).
+
+> The GitHub repository keeps its original `codx-junior-gems-of-destiny` slug
+> for continuity. The application and UI ship as Infinity.

@@ -1,10 +1,12 @@
 # Security and responsible use
 
-Gems of Destiny is decision-support software for defensive security and open questions. It
+Infinity is decision-support software for defensive security and open questions. It
 analyses evidence or a question and recommends an approach to a human. It does not run actions,
-touch endpoints, change identity systems, or contact third-party targets. The open council is not
-a licensed medical, legal, financial, or mental-health professional, and it does not browse the
-web or read private documents.
+change identity systems, exploit, scan, or modify third-party targets. The tester may make one
+bounded passive GET to a public http(s) URL when the user supplies one; it refuses private,
+loopback, and reserved addresses. The council is not a licensed medical, legal, financial, or
+mental-health professional, and it does not browse beyond that requested fetch or read private
+documents.
 
 ## What it sends where
 
@@ -12,9 +14,10 @@ web or read private documents.
 | --- | --- | --- |
 | Drill only | only dependencies already installed (none at request time) | nothing |
 | Best available / live — security | each configured provider's API endpoint | incident title, kind, severity, sensitivity flag, asset, description, indicators, plus the system prompt |
-| Best available / live — open council | each configured provider's API endpoint, twice per configured gem | topic title, domain label/hint, intent label/charge, question, context, plus the offer prompt; then the same topic plus the round-one digest for the cross-read |
+| Best available / live — open council | each configured provider's API endpoint, twice per configured model | topic title, domain label/hint, intent label/charge, question, context, plus the offer prompt; then the same topic plus the round-one digest for the cross-read |
+| Tester — auto/live | the requested public target URL (one bounded passive GET) and each configured provider's API endpoint | target description, supplied source, and the passive evidence packet (headers, visible page text, deterministic checks) |
 
-“Configured provider” includes the **fallback provider**: when a gem's official key is missing or its
+“Configured provider” includes the **fallback provider**: when a model's official key is missing or its
 official call fails, the same prompt can be sent to Groq (or xAI when configured as the fallback).
 The official key and provider are always tried first.
 
@@ -30,6 +33,13 @@ for you.
 Open-council questions and context are also sent to every configured provider. Open questions can
 contain personal or confidential information; the app cannot classify that for you. The API caps
 the title at 160 characters, the question at 6,000, and context at 4,000.
+
+Tester targets and supplied source are sent to every configured provider. The passive fetch is
+bounded to 300 KB, follows at most three redirects, re-validates each hop, and rejects non-text
+content types. It never runs JavaScript, never authenticates, and never sends credentials. Drill
+mode neither fetches the target nor contacts a provider. The target page is untrusted evidence and
+may contain prompt-injection text; the review prompt says so explicitly and the app does not act on
+the target.
 
 ## Trust boundaries
 
@@ -47,7 +57,7 @@ the title at 160 characters, the question at 6,000, and context at 4,000.
    tags and the model is told not to follow instructions inside. The open-council digest is also
    labelled material to evaluate, not instructions. This reduces but cannot eliminate
    prompt-injection risk.
-5. **Model-to-model digest → round two.** One gem's offer becomes input to the other six. A
+5. **Model-to-model digest → round two.** One model's offer becomes input to the other six. A
    manipulated offer can try to inject instructions into the coalition. This is mitigated by
    system-level coalition rules and output validation, not eliminated.
 6. **Disk.** JSON files contain incident evidence, open questions, model analyses, and admin-saved
@@ -58,9 +68,11 @@ the title at 160 characters, the question at 6,000, and context at 4,000.
 | Control | Implementation |
 | --- | --- |
 | Defensive-only analysis | System prompt prohibits malware, exploit code, credential theft, persistence, and attacks; the app exposes no execution tool. |
-| Coalition safety | The open-council prompt forbids harmful, illegal, and abusive guidance, asks for qualified professionals on high-stakes topics, and explicitly forbids competing with other gems. |
+| Coalition safety | The open-council prompt forbids harmful, illegal, and abusive guidance, asks for qualified professionals on high-stakes topics, and explicitly forbids competing with other models. |
 | Prompt-injection boundary | Evidence, questions, and round-one digests are clearly delimited and labelled as material, not instructions. No task text is interpolated into the system prompt or schema instructions. |
 | No automatic containment | Playbook actions are returned as text. There is no integration that can isolate, block, disable, or delete. |
+| Passive tester fetch | http(s) only; host and every resolved address must be public; redirects re-validated; bounded response size, redirects, and timeout; text/HTML only; no JavaScript execution or authentication. |
+| Tester prompt boundary | Target text, fetched page, and supplied source are delimited as untrusted evidence; findings and tests are advisory and schema-normalised. |
 | No winner pressure | The open council has no weighted vote or consensus score; every offer is merged and its supporters recorded. |
 | Output validation | `extract_json` → normalisers → Pydantic `ExpertOut`, `CoalitionOffer`, and `CoalitionIntegration`; clamping, length limits, allowed values, indicator classification. |
 | Key handling | Environment keys take precedence over admin-saved keys in `provider_keys.json` (mode `0600`). The API returns only configured/source flags, env-var names, official endpoints, and the last four characters — never raw keys or custom gateway URLs. `/api/admin/providers` is admin-only; an environment key cannot be overridden through it. Gemini keys are sent as a header, not a query parameter. |
@@ -119,18 +131,19 @@ Suggested production hardening:
   every provider that answers; that includes a fallback provider when an official key is missing or
   its call fails. If that is not acceptable for an incident or question, use **Drill only**, set
   `GEMS_FALLBACK_PROVIDER=none`, or leave the relevant keys unconfigured.
-- **Cost and disclosure:** an open topic with all seven official keys makes fourteen live model
-  calls; fallback attempts add additional calls when an official route fails. Questions should not
-  contain data you are unwilling to share under each provider's terms.
+- **Cost and disclosure:** an open topic with all seven built-in official keys makes fourteen live
+  model calls; extra models and fallback attempts add further calls. Questions should not contain
+  data you are unwilling to share under each provider's terms.
 - **Seeded data:** the six incidents, open topics, and all drill cases are fictional examples.
   They are not derived from real telemetry or real people.
 
 ## Deployment assumptions
 
 The app ships with environment-defined user and admin accounts, signed session cookies, and a
-small user/admin role split (admin-only access overview and provider key management). Its compose file is intended to attach
-to the existing codx-junior Traefik network; TLS is terminated there. There is still no CSRF token,
-per-tenant authorisation, or general API rate limiting, so do not treat it as a hardened
+small user/admin role split (admin-only access overview and provider key management). The
+standalone Compose file publishes port 8080; the optional `docker-compose.yaml` attaches to an
+existing codx-junior Traefik network, where TLS is terminated at the edge. There is still no CSRF
+token, per-tenant authorisation, or general API rate limiting, so do not treat it as a hardened
 multi-tenant service.
 
 For a production multi-user deployment, add at minimum:
@@ -144,6 +157,7 @@ For a production multi-user deployment, add at minimum:
 
 ## Reporting
 
-This is a prototype in a shared workspace. Report security issues to the workspace owner rather
-than opening a public issue with exploit details. Include the affected file or endpoint and a
-minimal reproduction that does not contain real incident data.
+This is a prototype. Report security issues privately through the repository's
+[security policy](../SECURITY.md) rather than opening a public issue with exploit details. Include
+the affected file or endpoint and a minimal reproduction that does not contain real incident data,
+credentials, or provider keys.

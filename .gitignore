@@ -9,12 +9,21 @@ __pycache__/
 # Runtime data (incidents, council runs)
 data/
 
-# codx-junior workspace metadata (machine-local)
+# Local agent/workspace metadata (machine-local, never part of the project)
 .codx/
+.dsh/
 
 # Local secrets and environment
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+provider_keys.json
+
+# Local test and coverage output
+.coverage
+htmlcov/
 
 # OS / editor noise
 .DS_Store

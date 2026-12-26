@@ -1,4 +1,4 @@
-# Gems of Destiny — codx-junior workspace
+# Infinity — optional codx-junior workspace deployment
 #
 # Deploy:  docker compose up -d --build
 # URL:     https://${CODX_JUNIOR_DOMAIN}/gems-of-destiny/
@@ -6,6 +6,9 @@
 # The app is a self-contained FastAPI + vanilla-JS service. Traefik discovers
 # it through the codx-junior labels below, strips the /gems-of-destiny prefix,
 # and adds a trailing slash so relative assets always resolve.
+#
+# For a self-contained deployment outside codx-junior, use
+# docker-compose.standalone.yaml instead.
 services:
   web:
     build:

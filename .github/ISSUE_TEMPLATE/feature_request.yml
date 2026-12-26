@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest a capability, integration, or improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us about the problem first. Infrastructure-specific requests are welcome,
+        but keep secrets and private hostnames out of the issue.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what is missing today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: How might it work? Include alternatives you considered.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Security council
+        - Open council
+        - Tester
+        - Providers and models
+        - Administration and access control
+        - Frontend and accessibility
+        - Documentation and tests
+        - Deployment
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: guardrails
+    attributes:
+      label: Project guardrails
+      description: Please confirm the request is compatible with the project's design.
+      options:
+        - label: It keeps drill mode offline and does not require a provider key to try the default flow.
+          required: true
+        - label: It does not add autonomous execution of security actions.
+          required: true

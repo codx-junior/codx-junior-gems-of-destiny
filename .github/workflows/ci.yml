@@ -4,10 +4,19 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -16,7 +25,7 @@ jobs:
           cache: pip
       - name: Install Python dependencies
         run: pip install -r requirements-dev.txt
-      - name: Run API and fusion tests
+      - name: Run test suite
         run: pytest -q
       - uses: actions/setup-node@v4
         with:
