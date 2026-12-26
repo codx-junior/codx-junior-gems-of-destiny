@@ -185,4 +185,4 @@ def test_live_mode_surfaces_a_failed_provider_without_hiding_other_views(client:
     monkeypatch.setattr(providers, "call_provider", failing_call)
     response = client.post("/api/incidents/inc_seed_phish/analyze", json={"mode": "live"})
     assert response.status_code == 502
-    assert "No gem produced a usable analysis" in response.json()["detail"]
+    assert "No model produced a usable analysis" in response.json()["detail"]

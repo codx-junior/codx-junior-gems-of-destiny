@@ -1,6 +1,6 @@
-"""The MoE gate: route an incident profile across the seven security lenses.
+"""The MoE gate: route an incident profile across the security lenses.
 
-The gate never removes an expert. It computes a soft mixture: every gem keeps a
+The gate never removes an expert. It computes a soft mixture: every model keeps a
 baseline voice, while the lenses the signal needs most carry more weight.
 """
 
@@ -138,8 +138,12 @@ def _fit(gem: Gem, profile: dict[str, float]) -> float:
     return sum(profile[capability] * gem.capabilities[capability] for capability in CAPABILITIES) / total
 
 
-def route_incident(incident: dict[str, Any]) -> dict[str, Any]:
+def route_incident(
+    incident: dict[str, Any],
+    models: list[Gem] | tuple[Gem, ...] | None = None,
+) -> dict[str, Any]:
     """Return the soft routing weights for one incident."""
+    models = list(GEMS) if models is None else list(models)
     kind = incident.get("kind") if incident.get("kind") in KINDS else "other"
     sensitivity = incident.get("sensitivity") if incident.get("sensitivity") in SENSITIVITIES else "medium"
     severity = incident.get("severity") if incident.get("severity") in SEVERITIES else "medium"
@@ -148,10 +152,10 @@ def route_incident(incident: dict[str, Any]) -> dict[str, Any]:
     severity_value = _SEVERITY_VALUE[severity]
 
     raw: dict[str, float] = {}
-    for gem in GEMS:
+    for gem in models:
         fit_score = _fit(gem, profile)
         own_fit = profile[gem.lens] * gem.capabilities[gem.lens]
-        # A small baseline keeps every gem in the mixture. The gem's own lens is
+        # A small baseline keeps every model in the mixture. The model's own lens is
         # squared so a network incident genuinely leans on the network gem; the
         # general fit term still lets surprising cross-lens insight count.
         # Sensitive data lifts the privacy lens, and critical incidents lift
@@ -166,7 +170,7 @@ def route_incident(incident: dict[str, Any]) -> dict[str, Any]:
     total = sum(raw.values())
 
     scored: list[dict[str, Any]] = []
-    for gem in GEMS:
+    for gem in models:
         matched = gem.lens
         fit_score = _fit(gem, profile)
         own_fit = profile[gem.lens] * gem.capabilities[gem.lens]
@@ -176,6 +180,7 @@ def route_incident(incident: dict[str, Any]) -> dict[str, Any]:
                 "name": gem.name,
                 "color": gem.color,
                 "role": gem.role,
+                "provider": gem.provider,
                 "weight": round(raw[gem.id] / total, 4),
                 "fit": round(min(1.0, 0.65 * own_fit + 0.35 * fit_score), 3),
                 "color_deep": gem.color_deep,
@@ -194,7 +199,7 @@ def route_incident(incident: dict[str, Any]) -> dict[str, Any]:
         "kind_label": KINDS[kind]["label"],
         "severity": severity,
         "sensitivity": sensitivity,
-        "mixture": "Soft mixture — all seven specialists respond; weights decide influence.",
+        "mixture": f"Soft mixture — all {len(models)} models respond; weights decide influence.",
         "profile": {capability: profile[capability] for capability in CAPABILITIES},
         "profile_labels": {capability: CAPABILITY_LABELS[capability] for capability in CAPABILITIES},
         "weights": scored,

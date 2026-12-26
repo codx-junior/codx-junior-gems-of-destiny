@@ -1,5 +1,5 @@
-"""Gems of Destiny: seven frontier AI models, working as a defensive security
-council and as an open-topic coalition."""
+"""Infinity: dynamic AI model experts working as a defensive security council,
+an open-topic coalition, and a tester."""
 
 from __future__ import annotations
 
@@ -20,8 +20,14 @@ from .config import PROJECT_ROOT, Settings
 from .council import CouncilEngine, CouncilError, utc_now
 from .fusion import summary_for_run
 from .gems import CAPABILITY_LABELS, GEMS
+from .model_registry import ModelRegistry, ModelRegistryError, public_model_definition
+from .migrations import migrate_legacy_records
+from .provider_registry import (
+    PROVIDER_ICON_OPTIONS,
+    ProviderRegistry,
+    ProviderRegistryError,
+)
 from .provider_routes import (
-    PROVIDERS,
     ProviderKeyError,
     ProviderKeyPayload,
     ProviderKeyStore,
@@ -29,9 +35,28 @@ from .provider_routes import (
     live_ready_count,
 )
 from .routing import KINDS
-from .schemas import AnalyzeRequest, DeliberationCreate, IncidentCreate, IncidentUpdate, LoginRequest
+from .schemas import (
+    AnalyzeRequest,
+    DeliberationCreate,
+    IncidentCreate,
+    IncidentUpdate,
+    LoginRequest,
+    ModelCreate,
+    ModelUpdate,
+    ProviderCreate,
+    ProviderUpdate,
+    TesterTargetCreate,
+)
 from .seed import DELIBERATION_SAMPLES, SAMPLES, seed_deliberations_if_empty, seed_if_empty
 from .storage import Store
+from .tester import (
+    TESTER_KINDS,
+    TESTER_SAMPLES,
+    TESTER_SCOPES,
+    TesterEngine,
+    TesterError,
+    review_run_summary,
+)
 
 WEB_DIR = PROJECT_ROOT / "web"
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -53,10 +78,14 @@ def _deliberation_view(topic: dict[str, Any]) -> dict[str, Any]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     store = Store(settings.data_dir)
-    provider_keys = ProviderKeyStore(settings.data_dir)
-    provider_router = ProviderRouter(provider_keys)
-    engine = CouncilEngine(store, settings, provider_router)
-    coalition_engine = CoalitionEngine(store, settings, provider_router)
+    migrate_legacy_records(store)
+    provider_registry = ProviderRegistry(store)
+    registry = ModelRegistry(store, provider_registry)
+    provider_keys = ProviderKeyStore(settings.data_dir, provider_registry)
+    provider_router = ProviderRouter(provider_keys, provider_registry, registry)
+    engine = CouncilEngine(store, settings, provider_router, registry)
+    coalition_engine = CoalitionEngine(store, settings, provider_router, registry)
+    tester_engine = TesterEngine(store, settings, provider_router, registry)
     seed_if_empty(store, engine)
     seed_deliberations_if_empty(store, coalition_engine)
 
@@ -67,17 +96,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     auth = SessionManager(settings.auth_secret, accounts, settings.session_ttl_s)
 
     app = FastAPI(
-        title="Gems of Destiny",
+        title="Infinity",
         version=settings.app_version,
-        description="A council of seven AI models: defensive incident verdicts and open-topic coalition plans.",
+        description="A dynamic mixture of AI model experts: defensive incident verdicts, open-topic plans, and tester reviews.",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
     )
     app.state.settings = settings
     app.state.store = store
+    app.state.provider_registry = provider_registry
+    app.state.registry = registry
     app.state.engine = engine
     app.state.coalition_engine = coalition_engine
+    app.state.tester_engine = tester_engine
     app.state.provider_keys = provider_keys
     app.state.provider_router = provider_router
     app.state.auth = auth
@@ -210,7 +242,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def admin_providers(request: Request) -> dict[str, Any]:
         _require_admin(request)
         try:
-            return provider_router.providers_status()
+            return _admin_providers_payload()
         except ProviderKeyError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -221,29 +253,135 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
     ) -> dict[str, Any]:
         _require_admin(request)
-        if provider_id not in PROVIDERS:
+        if not provider_registry.get(provider_id):
             raise HTTPException(status_code=404, detail="Provider not found")
-        if ProviderKeyStore.environment_key(provider_id):
+        if provider_keys.environment_key(provider_id):
             raise HTTPException(
                 status_code=409,
                 detail="An environment variable already supplies this provider key and takes precedence.",
             )
         try:
             provider_keys.set_key(provider_id, payload.key)
-            return {**provider_router.providers_status(), "saved": provider_id}
+            return {**provider_router.providers_status(models=registry.all()), "saved": provider_id}
         except ProviderKeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/api/admin/providers/{provider_id}")
     def clear_provider_key(provider_id: str, request: Request) -> dict[str, Any]:
         _require_admin(request)
-        if provider_id not in PROVIDERS:
+        if not provider_registry.get(provider_id):
             raise HTTPException(status_code=404, detail="Provider not found")
         try:
             removed = provider_keys.clear_key(provider_id)
-            return {**provider_router.providers_status(), "removed": removed}
+            return {**provider_router.providers_status(models=registry.all()), "removed": removed}
         except ProviderKeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    def _admin_providers_payload() -> dict[str, Any]:
+        return {
+            **provider_router.providers_status(models=registry.all()),
+            "protocols": ["openai", "anthropic", "gemini"],
+            "icons": list(PROVIDER_ICON_OPTIONS),
+        }
+
+    @app.post("/api/admin/providers", status_code=201)
+    def create_provider(payload: ProviderCreate, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            provider = provider_registry.add(payload)
+        except ProviderRegistryError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {**_admin_providers_payload(), "created": provider["id"]}
+
+    @app.put("/api/admin/providers/{provider_id}/config")
+    def update_provider(provider_id: str, payload: ProviderUpdate, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            provider = provider_registry.update(provider_id, payload)
+        except ProviderRegistryError as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return {**_admin_providers_payload(), "updated": provider["id"]}
+
+    @app.delete("/api/admin/providers/{provider_id}/config")
+    def delete_provider(provider_id: str, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        if provider_registry.is_builtin(provider_id):
+            raise HTTPException(status_code=400, detail="Built-in providers cannot be removed.")
+        used_by = [gem.id for gem in registry.all() if gem.provider == provider_id]
+        if used_by:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Provider is used by models: {', '.join(used_by)}. Remove or move them first.",
+            )
+        try:
+            removed = provider_registry.delete(provider_id)
+        except ProviderRegistryError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not removed:
+            raise HTTPException(status_code=404, detail="Provider not found")
+        with provider_keys._lock:  # remove any saved secret for the removed provider
+            keys = provider_keys._read()
+            if keys.pop(provider_id, None) is not None:
+                provider_keys._write(keys)
+        return {**_admin_providers_payload(), "removed": provider_id}
+
+    # ── administrator-managed council models ───────────────────────────────
+    def _admin_models_payload() -> dict[str, Any]:
+        models = registry.all()
+        return {
+            "models": [
+                {
+                    **public_model_definition(gem),
+                    "provider_icon": provider_router.public_gem(gem).get("provider_icon", gem.provider),
+                    "live_ready": provider_router.public_gem(gem)["live_ready"],
+                    "official_configured": provider_router.public_gem(gem)["official_configured"],
+                }
+                for gem in models
+            ],
+            "providers": [
+                {"id": meta["id"], "label": meta["label"]} for meta in provider_registry.all()
+            ],
+            "builtin_count": sum(1 for gem in models if gem.builtin),
+            "custom_count": sum(1 for gem in models if not gem.builtin),
+        }
+
+    @app.get("/api/admin/models")
+    def admin_models(request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        return _admin_models_payload()
+
+    @app.post("/api/admin/models", status_code=201)
+    def create_model(payload: ModelCreate, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            gem = registry.add(payload)
+        except ModelRegistryError as exc:
+            status = 422 if "unknown provider" in str(exc).lower() else 409
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return {**_admin_models_payload(), "created": gem.id}
+
+    @app.put("/api/admin/models/{model_id}")
+    def update_model(model_id: str, payload: ModelUpdate, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            gem = registry.update(model_id, payload)
+        except ModelRegistryError as exc:
+            message = str(exc).lower()
+            status = 404 if "not found" in message else 422 if "unknown provider" in message else 400
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        return {**_admin_models_payload(), "updated": gem.id}
+
+    @app.delete("/api/admin/models/{model_id}")
+    def delete_model(model_id: str, request: Request) -> dict[str, Any]:
+        _require_admin(request)
+        try:
+            removed = registry.delete(model_id)
+        except ModelRegistryError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not removed:
+            raise HTTPException(status_code=404, detail="Model not found")
+        return {**_admin_models_payload(), "removed": model_id}
 
     # ── login / admin pages ────────────────────────────────────────────────
     login_page = WEB_DIR / "login.html"
@@ -264,25 +402,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ── meta ───────────────────────────────────────────────────────────────
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        official = sum(1 for gem in GEMS if provider_router.public_gem(gem)["official_configured"])
+        models = registry.all()
+        official = sum(1 for gem in models if provider_router.public_gem(gem)["official_configured"])
         return {
             "status": "ok",
             "time": utc_now(),
             "version": settings.app_version,
-            "gem_count": len(GEMS),
-            "configured_gems": live_ready_count(provider_router),
+            "gem_count": len(models),
+            "model_count": len(models),
+            "configured_models": live_ready_count(provider_router, models=models),
+            "configured_gems": live_ready_count(provider_router, models=models),
+            "official_models": official,
             "official_gems": official,
             "fallback_ready": bool(provider_router.fallback_info()["configured"]),
         }
 
-    @app.get("/api/gems")
-    def gems() -> dict[str, Any]:
+    @app.get("/api/models")
+    def models() -> dict[str, Any]:
+        roster = registry.all()
+        public = [provider_router.public_gem(gem) for gem in roster]
         return {
-            "gems": [provider_router.public_gem(gem) for gem in GEMS],
+            "models": public,
+            "gems": public,
             "capability_labels": CAPABILITY_LABELS,
-            "live_ready": all(provider_router.public_gem(gem)["live_ready"] for gem in GEMS),
+            "live_ready": all(item["live_ready"] for item in public),
             "fallback": provider_router.fallback_info(),
         }
+
+    @app.get("/api/gems")
+    def gems() -> dict[str, Any]:
+        return models()
 
     @app.get("/api/samples")
     def samples() -> dict[str, Any]:
@@ -303,6 +452,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         runs = store.list_runs()
         topics = store.list_deliberations()
         coalition_runs = store.list_coalition_runs()
+        tester_runs = store.list_tester_runs()
         active = [item for item in incidents if item.get("status") in {"open", "triaging"}]
         active.sort(key=lambda item: (SEVERITY_RANK.get(item.get("severity", "medium"), 2), item.get("created_at", "")), reverse=True)
         consensus_values = [
@@ -311,8 +461,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if (run.get("fusion") or {}).get("consensus") is not None
         ]
         avg_consensus = round(sum(consensus_values) / len(consensus_values), 3) if consensus_values else None
-        gem_views = [provider_router.public_gem(gem) for gem in GEMS]
-        configured = live_ready_count(provider_router)
+        models = registry.all()
+        gem_views = [provider_router.public_gem(gem) for gem in models]
+        configured = live_ready_count(provider_router, models=models)
         official = sum(1 for view in gem_views if view["official_configured"])
         return {
             "stats": {
@@ -324,18 +475,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "deliberation_topics": len(topics),
                 "open_deliberations": sum(1 for item in topics if item.get("status") == "open"),
                 "coalition_runs": len(coalition_runs),
+                "tester_runs": len(tester_runs),
+                "live_models": configured,
                 "live_gems": configured,
+                "official_models": official,
                 "official_gems": official,
-                "total_gems": len(GEMS),
+                "total_models": len(models),
+                "total_gems": len(models),
             },
+            "models": gem_views,
             "gems": gem_views,
             "active_incidents": [_incident_view(item) for item in active[:5]],
             "recent_runs": [summary_for_run(run) for run in runs[:5]],
             "recent_deliberations": [coalition_run_summary(run) for run in coalition_runs[:5]],
             "latest_verdict": runs[0]["fusion"].get("verdict_label") if runs else None,
             "latest_plan": coalition_runs[0]["synthesis"].get("headline") if coalition_runs else None,
-            "live_ready": configured == len(GEMS),
-            "official_ready": official == len(GEMS),
+            "live_ready": configured == len(models),
+            "official_ready": official == len(models),
             "fallback": provider_router.fallback_info(),
         }
 
@@ -459,6 +615,78 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         run = store.get_coalition_run(run_id)
         if not run:
             raise HTTPException(status_code=404, detail="Coalition run not found")
+        return {"run": run}
+
+    # ── tester: repos, websites, and apps reviewed by the council ──────────
+    @app.get("/api/tester/meta")
+    def tester_meta() -> dict[str, Any]:
+        return {
+            "kinds": [{"id": key, **value} for key, value in TESTER_KINDS.items()],
+            "scopes": [{"id": key, **value} for key, value in TESTER_SCOPES.items()],
+            "samples": TESTER_SAMPLES,
+        }
+
+    @app.get("/api/tester/targets")
+    def list_tester_targets() -> dict[str, Any]:
+        targets = []
+        for target in store.list_tester_targets():
+            runs = store.tester_runs_for_target(target["id"])
+            targets.append(
+                {
+                    **target,
+                    "latest_run": review_run_summary(runs[0]) if runs else None,
+                    "run_count": len(runs),
+                }
+            )
+        return {"targets": targets}
+
+    @app.post("/api/tester/targets", status_code=201)
+    def create_tester_target(payload: TesterTargetCreate) -> dict[str, Any]:
+        now = utc_now()
+        record = {
+            "id": f"target_{secrets.token_hex(6)}",
+            **payload.model_dump(),
+            "status": "open",
+            "created_at": now,
+            "updated_at": now,
+        }
+        saved = store.add_tester_target(record)
+        return {"target": saved}
+
+    @app.get("/api/tester/targets/{target_id}")
+    def get_tester_target(target_id: str) -> dict[str, Any]:
+        target = store.get_tester_target(target_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="Tester target not found")
+        runs = store.tester_runs_for_target(target_id)
+        return {
+            "target": target,
+            "latest_run": review_run_summary(runs[0]) if runs else None,
+            "run_count": len(runs),
+        }
+
+    @app.post("/api/tester/targets/{target_id}/review")
+    async def review_tester_target(target_id: str, payload: AnalyzeRequest | None = None) -> dict[str, Any]:
+        target = store.get_tester_target(target_id)
+        if not target:
+            raise HTTPException(status_code=404, detail="Tester target not found")
+        request = payload or AnalyzeRequest()
+        try:
+            run = await tester_engine.review(target, mode=request.mode)
+        except TesterError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        store.update_tester_target(target_id, {"status": "reviewed", "updated_at": utc_now()})
+        return {"run": run}
+
+    @app.get("/api/tester/runs")
+    def list_tester_runs(limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
+        return {"runs": [review_run_summary(run) for run in store.list_tester_runs()[:limit]]}
+
+    @app.get("/api/tester/runs/{run_id}")
+    def get_tester_run(run_id: str) -> dict[str, Any]:
+        run = store.get_tester_run(run_id)
+        if not run:
+            raise HTTPException(status_code=404, detail="Tester run not found")
         return {"run": run}
 
     # ── static SPA ─────────────────────────────────────────────────────────

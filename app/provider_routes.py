@@ -1,19 +1,22 @@
 """Provider credentials and live-route selection.
 
-Every gem first tries its official provider API with that provider's own key.
+Every model first tries its official provider API with that provider's own key.
 If the official key is missing (or, during an auto run, the official call
-fails), the gem can use a configurable fallback provider. The default fallback
+fails), the model can use a configurable fallback provider. The default fallback
 is Groq; ``GEMS_FALLBACK_PROVIDER=xai`` switches it to xAI Grok, and ``none``
 disables fallback entirely.
 
-Provider keys can come from the environment or from an admin-managed secrets
-file. Environment keys always win. Raw keys are never returned by the API.
+Providers are dynamic: the built-ins come from ``provider_catalog.py`` and an
+administrator can add more through the admin API/UI. Provider keys can come from
+the environment or from an admin-managed secrets file. Environment keys always
+win. Raw keys are never returned by the API.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -23,50 +26,8 @@ from typing import Any, Mapping
 from pydantic import BaseModel, Field, field_validator
 
 from .gems import GEMS, GEMS_BY_ID, Gem
-
-PROVIDERS: dict[str, dict[str, str]] = {
-    "openai": {
-        "label": "OpenAI",
-        "key_env": "OPENAI_API_KEY",
-        "official_base_url": "https://api.openai.com/v1",
-    },
-    "anthropic": {
-        "label": "Anthropic",
-        "key_env": "ANTHROPIC_API_KEY",
-        "official_base_url": "https://api.anthropic.com",
-    },
-    "google": {
-        "label": "Google Gemini",
-        "key_env": "GEMINI_API_KEY",
-        "official_base_url": "https://generativelanguage.googleapis.com",
-    },
-    "deepseek": {
-        "label": "DeepSeek",
-        "key_env": "DEEPSEEK_API_KEY",
-        "official_base_url": "https://api.deepseek.com/v1",
-    },
-    "mistral": {
-        "label": "Mistral AI",
-        "key_env": "MISTRAL_API_KEY",
-        "official_base_url": "https://api.mistral.ai/v1",
-    },
-    "xai": {
-        "label": "xAI",
-        "key_env": "XAI_API_KEY",
-        "official_base_url": "https://api.x.ai/v1",
-    },
-    "groq": {
-        "label": "Groq",
-        "key_env": "GROQ_API_KEY",
-        "official_base_url": "https://api.groq.com/openai/v1",
-    },
-}
-
-PROVIDER_ORDER: tuple[str, ...] = tuple(PROVIDERS)
-FALLBACK_TARGETS: dict[str, dict[str, str]] = {
-    "groq": {"carrier_gem": "opal", "model_env": "GEMS_GROQ_FALLBACK_MODEL"},
-    "xai": {"carrier_gem": "amethyst", "model_env": "GEMS_XAI_FALLBACK_MODEL"},
-}
+from .provider_catalog import FALLBACK_TARGETS, PROVIDER_ORDER, PROVIDERS
+from .provider_registry import ProviderRegistry
 
 
 class ProviderKeyError(RuntimeError):
@@ -100,10 +61,11 @@ class ProviderKeyStore:
 
     FILENAME = "provider_keys.json"
 
-    def __init__(self, data_dir: Path | str):
+    def __init__(self, data_dir: Path | str, providers: ProviderRegistry | None = None):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.path = self.data_dir / self.FILENAME
+        self.providers = providers or ProviderRegistry()
         self._lock = threading.RLock()
 
     # ── file I/O ───────────────────────────────────────────────────────────
@@ -120,7 +82,7 @@ class ProviderKeyStore:
         return {
             str(provider): str(value)
             for provider, value in raw.items()
-            if provider in PROVIDERS and isinstance(value, str) and value
+            if isinstance(value, str) and value
         }
 
     def _write(self, keys: Mapping[str, str]) -> None:
@@ -142,10 +104,9 @@ class ProviderKeyStore:
             raise
 
     # ── key operations ─────────────────────────────────────────────────────
-    @staticmethod
-    def environment_key(provider: str, env: Mapping[str, str] | None = None) -> str:
+    def environment_key(self, provider: str, env: Mapping[str, str] | None = None) -> str:
         env = os.environ if env is None else env
-        meta = PROVIDERS.get(provider)
+        meta = self.providers.get(provider)
         return (env.get(meta["key_env"]) or "").strip() if meta else ""
 
     def stored_key(self, provider: str) -> str:
@@ -163,7 +124,7 @@ class ProviderKeyStore:
         return "", "none"
 
     def set_key(self, provider: str, key: str) -> None:
-        if provider not in PROVIDERS:
+        if not self.providers.get(provider):
             raise ProviderKeyError("Unknown provider.")
         normalized = normalize_provider_key(key)
         with self._lock:
@@ -172,7 +133,7 @@ class ProviderKeyStore:
             self._write(keys)
 
     def clear_key(self, provider: str) -> bool:
-        if provider not in PROVIDERS:
+        if not self.providers.get(provider):
             raise ProviderKeyError("Unknown provider.")
         with self._lock:
             keys = self._read()
@@ -182,30 +143,54 @@ class ProviderKeyStore:
             return removed
 
 
-def active_fallback_provider(env: Mapping[str, str] | None = None) -> str | None:
+def active_fallback_provider(
+    env: Mapping[str, str] | None = None,
+    available: list[str] | tuple[str, ...] | None = None,
+) -> str | None:
     """Return the configured fallback provider id, or ``None`` if disabled."""
     env = os.environ if env is None else env
     raw = str(env.get("GEMS_FALLBACK_PROVIDER", "groq")).strip().lower()
     if raw in {"", "none", "off", "disabled", "false", "0"}:
         return None
-    if raw in {"grok", "grok-4"}:
-        return "xai"
-    if raw in FALLBACK_TARGETS:
-        return raw
-    # A typo in an operational toggle should not silently remove the fallback.
+    candidate = "xai" if raw in {"grok", "grok-4"} else raw
+    ids = list(available) if available is not None else None
+    if ids is not None:
+        if candidate in ids:
+            return candidate
+        # A typo in an operational toggle should not silently remove the
+        # fallback when the default provider is still available.
+        return "groq" if "groq" in ids else None
+    if candidate in PROVIDERS:
+        return candidate
     return "groq"
 
 
-def fallback_model(provider: str, env: Mapping[str, str] | None = None) -> str:
+def _provider_env_slug(provider: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", provider).strip("_").upper()
+
+
+def fallback_model(
+    provider: str,
+    env: Mapping[str, str] | None = None,
+    models: list[Gem] | tuple[Gem, ...] | None = None,
+) -> str:
     env = os.environ if env is None else env
-    target = FALLBACK_TARGETS[provider]
-    carrier = GEMS_BY_ID[target["carrier_gem"]]
-    override = (env.get(target["model_env"]) or "").strip()
+    if provider in FALLBACK_TARGETS:
+        target = FALLBACK_TARGETS[provider]
+        carrier = GEMS_BY_ID[target["carrier_gem"]]
+        override = (env.get(target["model_env"]) or "").strip()
+        if override:
+            return override
+        # If the operator has already pointed the carrier model at another
+        # model, use that model for fallback calls too.
+        return carrier.model(env)
+    override = (env.get(f"GEMS_PROVIDER_{_provider_env_slug(provider)}_FALLBACK_MODEL") or "").strip()
     if override:
         return override
-    # If the operator has already pointed the carrier gem at another model,
-    # use that model for fallback calls too.
-    return carrier.model(env)
+    for model in models or []:
+        if model.provider == provider:
+            return model.model(env)
+    return ""
 
 
 @dataclass(frozen=True)
@@ -222,13 +207,28 @@ class ProviderRoute:
 
 
 class ProviderRouter:
-    def __init__(self, keys: ProviderKeyStore):
+    def __init__(
+        self,
+        keys: ProviderKeyStore,
+        providers: ProviderRegistry | None = None,
+        models: Any | None = None,
+    ):
         self.keys = keys
+        self.providers = providers or keys.providers
+        self.models = models  # ModelRegistry-like object with an all() method
+
+    def _models(self) -> list[Gem]:
+        if self.models is None:
+            return list(GEMS)
+        try:
+            return list(self.models.all())
+        except Exception:  # noqa: BLE001 - a missing model list must not break routing
+            return list(GEMS)
 
     # ── fallback metadata ──────────────────────────────────────────────────
     def fallback_info(self, env: Mapping[str, str] | None = None) -> dict[str, Any]:
         env = os.environ if env is None else env
-        provider = active_fallback_provider(env)
+        provider = active_fallback_provider(env, self.providers.ids())
         if provider is None:
             return {
                 "enabled": False,
@@ -240,17 +240,26 @@ class ProviderRouter:
                 "source": "none",
                 "route": "fallback",
             }
+        meta = self.providers.get(provider) or {}
         key, source = self.keys.resolve(provider, env)
         return {
             "enabled": True,
             "provider": provider,
-            "provider_label": PROVIDERS[provider]["label"],
-            "model": fallback_model(provider, env),
-            "key_env": PROVIDERS[provider]["key_env"],
+            "provider_label": meta.get("label", provider),
+            "model": fallback_model(provider, env, self._models()),
+            "key_env": meta.get("key_env"),
             "configured": bool(key),
             "source": source,
             "route": "fallback",
         }
+
+    def _fallback_carrier(self, provider: str, env: Mapping[str, str]) -> Gem | None:
+        if provider in FALLBACK_TARGETS:
+            return GEMS_BY_ID[FALLBACK_TARGETS[provider]["carrier_gem"]]
+        for model in self._models():
+            if model.provider == provider:
+                return model
+        return None
 
     def routes_for(self, gem: Gem, env: Mapping[str, str] | None = None) -> list[ProviderRoute]:
         """Ordered live routes: official provider first, fallback second."""
@@ -272,17 +281,16 @@ class ProviderRouter:
                 )
             )
         fallback = self.fallback_info(env)
-        if fallback["enabled"] and fallback["provider"] != gem.provider:
-            target = FALLBACK_TARGETS[fallback["provider"]]
-            carrier = GEMS_BY_ID[target["carrier_gem"]]
-            fallback_key, fallback_source = self.keys.resolve(fallback["provider"], env)
-            if fallback_key:
+        if fallback["enabled"] and fallback["provider"] != gem.provider and fallback["model"]:
+            carrier = self._fallback_carrier(str(fallback["provider"]), env)
+            fallback_key, fallback_source = self.keys.resolve(str(fallback["provider"]), env)
+            if carrier and fallback_key:
                 routes.append(
                     ProviderRoute(
                         mode="fallback",
-                        provider=fallback["provider"],
-                        provider_label=PROVIDERS[fallback["provider"]]["label"],
-                        model=fallback["model"],
+                        provider=str(fallback["provider"]),
+                        provider_label=str(fallback["provider_label"]),
+                        model=str(fallback["model"]),
                         api_key=fallback_key,
                         base_url=carrier.base(env),
                         call_gem=carrier,
@@ -295,7 +303,10 @@ class ProviderRouter:
     # ── public views (never include raw keys) ──────────────────────────────
     def public_gem(self, gem: Gem, env: Mapping[str, str] | None = None) -> dict[str, Any]:
         env = os.environ if env is None else env
+        provider_meta = self.providers.get(gem.provider) or {}
         data = gem.public(env)
+        data["provider_icon"] = provider_meta.get("icon", gem.provider)
+        data["provider_protocol"] = provider_meta.get("protocol", gem.protocol)
         routes = self.routes_for(gem, env)
         official = next((route for route in routes if not route.fallback), None)
         fallback_route = next((route for route in routes if route.fallback), None)
@@ -323,19 +334,28 @@ class ProviderRouter:
         )
         return data
 
-    def providers_status(self, env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    def providers_status(
+        self,
+        env: Mapping[str, str] | None = None,
+        models: list[Gem] | tuple[Gem, ...] | None = None,
+    ) -> dict[str, Any]:
         env = os.environ if env is None else env
+        models = list(GEMS) if models is None else list(models)
         fallback = self.fallback_info(env)
         providers: list[dict[str, Any]] = []
-        for provider_id, meta in PROVIDERS.items():
+        for meta in self.providers.all():
+            provider_id = meta["id"]
             key, source = self.keys.resolve(provider_id, env)
-            used_by = [gem for gem in GEMS if gem.provider == provider_id]
+            used_by = [gem for gem in models if gem.provider == provider_id]
             providers.append(
                 {
                     "id": provider_id,
                     "label": meta["label"],
+                    "protocol": meta.get("protocol", "openai"),
+                    "icon": meta.get("icon", provider_id),
+                    "builtin": bool(meta.get("builtin")),
                     "key_env": meta["key_env"],
-                    "official_base_url": meta["official_base_url"],
+                    "official_base_url": meta["base_url"],
                     "configured": bool(key),
                     "source": source,
                     "last4": key[-4:] if key else "",
@@ -352,6 +372,8 @@ class ProviderRouter:
                     "fallback_target": bool(fallback["enabled"] and fallback["provider"] == provider_id),
                     "can_save": source != "environment",
                     "can_clear": source == "stored",
+                    "can_edit": not bool(meta.get("builtin")),
+                    "can_delete": not bool(meta.get("builtin")) and not used_by,
                 }
             )
         return {
@@ -362,9 +384,14 @@ class ProviderRouter:
         }
 
 
-def live_ready_count(router: ProviderRouter, env: Mapping[str, str] | None = None) -> int:
+def live_ready_count(
+    router: ProviderRouter,
+    env: Mapping[str, str] | None = None,
+    models: list[Gem] | tuple[Gem, ...] | None = None,
+) -> int:
     env = os.environ if env is None else env
-    return sum(1 for gem in GEMS if router.routes_for(gem, env))
+    models = list(GEMS) if models is None else list(models)
+    return sum(1 for gem in models if router.routes_for(gem, env))
 
 
 __all__ = [

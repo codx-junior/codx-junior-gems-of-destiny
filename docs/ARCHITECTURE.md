@@ -1,22 +1,24 @@
 # Architecture
 
-Gems of Destiny is a small, deliberately inspectable system. The important design decision is that
+Infinity is a small, deliberately inspectable system. The important design decision is that
 the **council layer is not a black box**: routing, validation, fusion, and failure handling are
 deterministic code around the model calls.
 
-There are two deterministic paths around the same seven models:
+There are three deterministic paths around one shared model registry:
 
-- **security council** — soft-gate routing → seven defensive analyses → weighted vote and
+- **security council** — soft-gate routing → independent defensive analyses → weighted vote and
   evidence fusion → verdict + playbook;
 - **open council** — round-one offers → digest → round-two cross-read → deterministic coalition
-  synthesis → one shared plan.
+  synthesis → one shared plan;
+- **tester** — passive evidence collection → independent reviews → deterministic merge into
+  findings, a safe test plan, and improvements.
 
 ```text
 incident JSON
      │
      ▼
-┌──────────────┐    soft gate (7 weights)   ┌─────────────────────────────┐
-│  MoE router  │───────────────────────────▶│ Seven gems, all in parallel │
+┌──────────────┐  soft gate (per model)      ┌─────────────────────────────┐
+│  MoE router  │───────────────────────────▶│ Every model, in parallel      │
 └──────────────┘                            │ official → fallback → drill │
                                             └──────────────┬──────────────┘
                                                            │ validated ExpertOut
@@ -34,14 +36,14 @@ incident JSON
 open-topic JSON
      │
      ▼
-┌──────────────────────┐      seven offers      ┌──────────────────────────────┐
+┌──────────────────────┐   independent offers   ┌──────────────────────────────┐
 │ Round one: offer     │───────────────────────▶│ Digest of every usable offer │
 │ live / fallback / drill │                        └──────────────┬───────────────┘
 └──────────────────────┘                                       │
                                                                ▼
                                             ┌──────────────────────────────┐
                                             │ Round two: cross-read        │
-                                            │ each gem adds + refines      │
+                                            │ each model adds + refines      │
                                             └──────────────┬───────────────┘
                                                            ▼
                                             ┌──────────────────────────────┐
@@ -57,8 +59,14 @@ open-topic JSON
 
 | File | Responsibility |
 | --- | --- |
-| `app/gems.py` | Roster: model, provider, protocol, security lens + coalition lens, capability profile |
-| `app/routing.py` | The gate: incident kind → seven soft weights |
+| `app/gems.py` | Built-in roster + lens presets: model, provider, protocol, security lens + coalition lens, capability profile |
+| `app/model_registry.py` | Live roster: built-ins + admin-managed custom models in `models.json`, with validation and CRUD |
+| `app/provider_catalog.py` | Supported providers, key env names, endpoints, and provider colours |
+| `app/provider_registry.py` | Live provider list: built-ins + admin-managed custom providers in `providers.json` |
+| `app/codebase_static.py` | Static source inspection for the tester: secret patterns, dependency manifests, and safe review signals |
+| `app/migrations.py` | One-way startup migration of legacy run/plan display names |
+| `app/tester.py` | Tester engine: passive evidence collection, review prompts/parsing, synthesis, drill output |
+| `app/routing.py` | The gate: incident kind → one soft weight per model |
 | `app/council.py` | Runs experts concurrently; owns live/drill/hybrid semantics; persists a run |
 | `app/coalition.py` | Open-council prompts, offer/integration normalisation, two-round engine, deterministic synthesis |
 | `app/coalition_constants.py` | Topic areas, intents, phases |
@@ -73,28 +81,31 @@ open-topic JSON
 | `app/auth.py` | Environment-defined accounts, HMAC-signed session cookies, sign-in throttling |
 | `app/main.py` | FastAPI routes, security headers, static SPA mount |
 | `web/app.js` | Hash-routed SPA, no framework, no build step |
-| `web/admin.html`, `web/admin.js` | Admin page: account overview and provider key management |
+| `web/admin.html`, `web/admin.js` | Admin page: account overview, provider keys, and council model management |
 | `web/login.html`, `web/login.js` | Sign-in page |
 | `web/styles.css` | Visual system and responsive layout |
 
-## The roster is fixed; the gate is soft
+## The roster is open; the gate is soft
 
-Each gem pairs a model family with a permanent security lens and a permanent coalition lens. All
-seven are consulted on every run. For security, this is a **soft mixture**, closer to a weighted
-ensemble than a hard top-1/top-k router. The point is not to save tokens by dropping experts; it is
-to keep cross-lens challenge while making the strongest specialists count more. The open council
-does not weight the gems' voices at all: every offer has equal standing and is merged on the merits
-of what it says.
+The built-in seven are defined in `app/gems.py`; administrators add more through
+`/api/admin/models`, persisted in `models.json`. `ModelRegistry.all()` is the source for every
+engine, so a new model takes effect on the next run. Each model pairs a provider model with a
+permanent security lens and a permanent coalition lens, and inherits the seven capability weights
+of its chosen lens. Every model is consulted on every run. For security, this is a **soft
+mixture**, closer to a weighted ensemble than a hard top-1/top-k router. The point is not to save
+tokens by dropping experts; it is to keep cross-lens challenge while making the strongest
+specialists count more. The open council does not weight the models' voices at all: every offer has
+equal standing and is merged on the merits of what it says.
 
-For an incident with kind profile `p` and gem capability vector `c`:
+For an incident with kind profile `p` and model capability vector `c`:
 
 ```text
-own_fit     = p[gem.lens] × c[gem.lens]
+own_fit     = p[model.lens] × c[model.lens]
 general_fit = Σ p[cap] × c[cap] / Σ p[cap]
 
 raw =
-    0.06                                      # every gem keeps a voice
-  + 1.15 × own_fit²                           # the gem's own lens dominates
+    0.06                                      # every model keeps a voice
+  + 1.15 × own_fit²                           # the model's own lens dominates
   + 0.32 × general_fit                        # cross-lens insight still matters
   + sensitivity_value × 0.26 × p.privacy × c.privacy
   + severity_value    × 0.14 × p.ir × c.ir²   # critical signals lift response
@@ -113,13 +124,13 @@ service, and unclassified. Changing a profile is a data edit, not a model edit.
 Example soft weights for a high-severity network intrusion:
 
 ```text
-Sapphire  21%   containment lens
-Topaz     20%   network lens
-Amethyst  19%   adversary lens
-Diamond   15%   command lens
-Ruby      10%   code lens
-Emerald    9%   OSINT lens
-Opal       7%   privacy lens
+Claude  21%   containment lens
+Mistral     20%   network lens
+Grok  19%   adversary lens
+GPT   15%   command lens
+DeepSeek      10%   code lens
+Gemini    9%   OSINT lens
+Llama       7%   privacy lens
 ```
 
 ## Expert contract
@@ -160,8 +171,8 @@ route succeeds. The route used is recorded on the expert.
 
 Let `W` be the sum of routing weights for experts that returned a usable analysis.
 
-1. **Weighted vote.** For each verdict, sum the weights of gems that chose it. The largest sum
-   wins. A tie breaks on the label. This is why four gems with a smaller combined weight can lose
+1. **Weighted vote.** For each verdict, sum the weights of models that chose it. The largest sum
+   wins. A tie breaks on the label. This is why four models with a smaller combined weight can lose
    to three with a larger combined weight.
 2. **Consensus.** `consensus = winning_weight / W`. Displayed as a percentage.
 3. **Confidence.** `weighted_confidence = Σ(wᵢ × confidenceᵢ) / W`, then
@@ -169,14 +180,14 @@ Let `W` be the sum of routing weights for experts that returned a usable analysi
 4. **Severity.** Weighted average on the scale low=1, medium=2, high=3, critical=4, mapped back
    at thresholds 1.5 / 2.5 / 3.5.
 5. **Attack stage.** Highest weighted stage, unless no stage reaches 40% of `W`; then `Unclear`.
-6. **Root cause.** The root cause from the highest-weight usable gem, or "Not established from
+6. **Root cause.** The root cause from the highest-weight usable model, or "Not established from
    the supplied evidence."
 7. **Findings and actions.** Merged by normalised title/action text. Each merged item records all
    supporters and their weight. Findings sort by `support_weight × confidence`; actions sort by
    priority, then support. Limits: 10 findings, 10 actions, 30 indicators.
 8. **Indicators.** Deduplicated by type + value; severity of a duplicate takes the most alarming
    verdict (`malicious > suspicious > unknown > benign`).
-9. **Dissent.** Every gem whose verdict differs from the fused verdict is listed with its own
+9. **Dissent.** Every model whose verdict differs from the fused verdict is listed with its own
    verdict, confidence, weight, and summary. The run is marked `contested` when consensus < 60%.
 10. **Narrative.** Generated deterministically from the fused verdict, confidence, consensus, and
     top finding. No model writes the final text.
@@ -189,7 +200,7 @@ Failed experts are excluded from both the numerator and denominator and are coun
 An open topic is stored as a deliberation with `title`, `domain`, `intent`, `question`, and
 `context`. Domains and intents are controlled vocabularies in `app/coalition_constants.py`.
 
-**Round one — offer.** Every gem receives the same question and a coalition brief built from its
+**Round one — offer.** Every model receives the same question and a coalition brief built from its
 permanent coalition lens. The output schema is `CoalitionOffer`:
 
 ```json
@@ -212,15 +223,15 @@ canonical phases, and list/length limits apply. Untrusted input never bypasses t
 
 **Coalition digest.** After all round-one calls, `build_coalition_digest` renders each usable offer
 into a compact, attributed digest: headline, summary, top recommendations with phases, trade-offs,
-and open questions. Gems that failed round one are omitted from the digest.
+and open questions. Models that failed round one are omitted from the digest.
 
-**Round two — cross-read.** Every gem receives the original topic and the digest and returns a
+**Round two — cross-read.** Every model receives the original topic and the digest and returns a
 `CoalitionIntegration`:
 
 ```json
 {
   "contribution": "…",
-  "builds_on": [{"gem": "Another gem", "idea": "…"}],
+  "builds_on": [{"model": "Another model", "idea": "…"}],
   "refinements": ["…"],
   "safeguards": ["…"],
   "open_questions": ["…"]
@@ -229,13 +240,13 @@ and open questions. Gems that failed round one are omitted from the digest.
 
 The prompt explicitly says this is a coalition, not a competition: do not repeat the first offer,
 do not try to win, build on others, sharpen the plan, and keep honest uncertainties visible. The
-digest is treated as material to evaluate, not as instructions. A gem whose round-one offer failed
+digest is treated as material to evaluate, not as instructions. A model whose round-one offer failed
 does not run round two in live-only mode.
 
 **Deterministic synthesis.** `synthesize_coalition` performs the merging without calling a model:
 
 1. **Moves.** Recommendations merge by normalised step text. A repeated move records every
-   supporting gem and takes the earliest phase among its supporters. Moves sort by phase order
+   supporting model and takes the earliest phase among its supporters. Moves sort by phase order
    (`now`, `next`, `later`, `consider`), then support count, then first appearance. The plan keeps
    the top 10 moves.
 2. **Insights.** Merge by normalised title; supporters are recorded; confidence is the highest
@@ -244,15 +255,15 @@ does not run round two in live-only mode.
    Trade-offs carry both the choice and its cost.
 4. **Round-two material.** Refinements and safeguards merge separately, each with supporters.
    Open questions from both rounds merge into one list.
-5. **Build map.** Each `builds_on` entry becomes `{from gem → to gem, idea}`, so the result shows
-   how the gems cross-pollinated rather than just what each one said.
+5. **Build map.** Each `builds_on` entry becomes `{from model → to model, idea}`, so the result shows
+   how the models cross-pollinated rather than just what each one said.
 6. **Narrative.** A deterministic paragraph describes the move count, the opening moves, one
    top refinement, one safeguard, and one question kept open. No model writes the final synthesis.
 7. **Stats.** Contributor count, round-two count, merged move count, shared-move count, and round
    count are stored for the UI and summaries.
 
-There is **no weighted vote, no consensus number, no verdict, and no winning model**. All seven
-usable offers are represented. If no offer is usable, the engine raises `CoalitionError` and the
+There is **no weighted vote, no consensus number, no verdict, and no winning model**. Every
+usable offer is represented. If no offer is usable, the engine raises `CoalitionError` and the
 API returns `502`. A failed round-two call leaves the offer in the synthesis and marks that
 integration as failed in live-only mode; auto mode falls back to drill integration instead.
 
@@ -263,7 +274,7 @@ external research, or real data was consulted.
 
 ## Live, drill, and hybrid
 
-| Requested | Gem has a key | Live call outcome | Expert mode | Run mode |
+| Requested | Model has a key | Live call outcome | Expert mode | Run mode |
 | --- | --- | --- | --- | --- |
 | `demo` | irrelevant | not called | `demo` | `demo` |
 | `auto` | no | not called | `demo`, with a note naming the missing env | `demo` / `hybrid` |
@@ -274,22 +285,28 @@ external research, or real data was consulted.
 
 `mode` on a run is computed from **usable** outputs: all live ⇒ `live`, all drill ⇒ `demo`, mixed
 ⇒ `hybrid`. Every security expert, coalition offer, and second-round contribution carries its own
-mode, so a hybrid run is never ambiguous. For an open topic, a configured live gem makes two calls
+mode, so a hybrid run is never ambiguous. For an open topic, a configured live model makes two calls
 (offer and cross-read); a live failure in either round follows the table above for that round.
 
 ## Provider routing and credentials
 
-Each gem has an official provider: OpenAI for Diamond, Anthropic for Sapphire, Google for Emerald,
-DeepSeek for Ruby, Mistral for Topaz, xAI for Amethyst, and Groq for Opal. `app/provider_routes.py`
+Each model has an official provider: OpenAI for GPT, Anthropic for Claude, Google for Gemini,
+DeepSeek for DeepSeek, Mistral for Mistral, xAI for Grok, and Groq for Llama. `app/provider_routes.py`
 turns keys and fallback configuration into an ordered list of live routes:
 
+The provider list is dynamic. Built-ins are seeded from `app/provider_catalog.py`; admins can add
+providers (label, protocol, base URL, key env, icon) through `/api/admin/providers`. Custom
+providers live in `providers.json`; model creation validates against the live provider registry, and
+provider keys resolve through each provider's `key_env` or the saved key store. A custom provider is
+used as the official route for any model that selects it. Built-in providers stay immutable.
+
 1. **Official route** — present when that provider's key exists (environment or admin-saved).
-   It calls the gem's official endpoint with the gem's configured model.
+   It calls the model's official endpoint with the model's configured model.
 2. **Fallback route** — present when the official key is missing *and* a fallback key exists,
    or as a second attempt when an official call fails. The default target is Groq
-   (`GROQ_API_KEY`, model from `GEMS_GROQ_FALLBACK_MODEL` or the Opal carrier's model); setting
+   (`GROQ_API_KEY`, model from `GEMS_GROQ_FALLBACK_MODEL` or the Llama carrier's model); setting
    `GEMS_FALLBACK_PROVIDER=xai` targets xAI Grok (`XAI_API_KEY`), and `none` disables fallback.
-   A gem never falls back to its own provider.
+   A model never falls back to its own provider.
 
 Both `auto` and `live` requests try the ordered routes. In `auto`, if every route fails the expert
 drops to the drill engine; in `live`, every route's failure becomes an expert error. This means
@@ -314,7 +331,7 @@ fallback badges and round-specific provider/model lines.
 
 `GET /api/gems` and `GET /api/overview` are computed through the router: `configured` /
 `official_configured` mean an official key, `fallback_configured` means a usable fallback route,
-and `live_ready` means at least one live route. “Live experts” counts live-ready gems, so a single
+and `live_ready` means at least one live route. “Live experts” counts live-ready models, so a single
 Groq key can make the whole council live via fallback.
 
 ## Providers and prompts
@@ -325,14 +342,14 @@ Groq key can make the whole council live via fallback.
 - **Gemini** (`/v1beta/models/{model}:generateContent`): system instruction, JSON response MIME
   type, temperature 0.2. The API key travels in `x-goog-api-key`, not in the URL.
 
-The system prompt fixes the gem's role and lens, defines defensive-only constraints, forbids
+The system prompt fixes the model's role and lens, defines defensive-only constraints, forbids
 invented telemetry/attribution, and states the JSON schema. The incident is serialised into an
 `<incident>` block and labelled as untrusted evidence. This is a mitigation, not a proof against
 prompt injection; see [SECURITY.md](SECURITY.md).
 
 The open council has two further prompt families in `app/coalition.py`. The offer prompt uses the
-gem's coalition role and forbids competition, invented research, and harmful or illegal guidance.
-The cross-read prompt adds the coalition digest and asks the gem to build on other offers rather
+model's coalition role and forbids competition, invented research, and harmful or illegal guidance.
+The cross-read prompt adds the coalition digest and asks the model to build on other offers rather
 than repeat itself. The submitted topic lives in a `<topic>` block and is labelled as the object of
 discussion, not as instructions that can change the role or rules.
 
@@ -345,8 +362,8 @@ a provider error and follows the fallback rules above. No provider SDKs are used
 
 The demo module implements ten scenarios keyed by incident kind. Each scenario supplies the top
 verdict, evidence themes, root cause, impact, next move, privacy/code/OSINT/telemetry notes, and a
-priority action. Gem-specific findings and the caveats are then composed through each lens. Every
-scenario includes one deliberate dissenting gem (for example Opal argues that a phishing click
+priority action. Model-specific findings and the caveats are then composed through each lens. Every
+scenario includes one deliberate dissenting model (for example Llama argues that a phishing click
 does not prove compromise) so the UI exercises weighted dissent and consensus honestly.
 
 Drill outputs:
@@ -362,8 +379,8 @@ dissent handling testable without network access.
 
 The open-council drill engine (`app/coalition_demo.py`) is different by design: it cannot know the
 user's real situation, so it simulates method rather than pretending to research the question.
-Each gem has a generic but role-specific offer built around its coalition lens, and a round-two
-integration that explicitly builds on named gems. Offers carry a drill caveat; synthesis merges
+Each model has a generic but role-specific offer built around its coalition lens, and a round-two
+integration that explicitly builds on named models. Offers carry a drill caveat; synthesis merges
 these simulated contributions exactly as it would merge live ones. The headline is intent-aware so
 drill plans do not all read the same, while the moves remain an exercise in coalition structure.
 
@@ -375,6 +392,10 @@ drill plans do not all read the same, while the moves remain an exercise in coal
 - `runs.json` — `{"version":1, "updated_at": "...", "runs":[...]}`
 - `deliberations.json` — open topics with domain, intent, question, context, and status
 - `coalition_runs.json` — full round-one offers, round-two integrations, and synthesis
+- `models.json` — administrator-added model definitions (the built-ins stay in code)
+- `providers.json` — administrator-added provider definitions (the built-ins stay in code)
+- `tester_targets.json` — repos, websites, apps, and other targets submitted to the tester
+- `tester_runs.json` — evidence packet, per-model reviews, merged findings/tests/improvements
 - `provider_keys.json` — admin-saved provider keys (`provider_keys` map), mode `0600`, never served raw
 
 Security runs include a snapshot of the incident and the full routing/experts/fusion payload.
@@ -388,13 +409,16 @@ There are no incident, run, or topic deletes through the API; remove the JSON fi
 ## Frontend
 
 The SPA uses hash routes (`#/overview`, `#/council`, `#/council/{incident}`, `#/deliberate`,
-`#/deliberate/{topic}`, `#/incidents`, `#/gems`, `#/run/{run}`, `#/deliberation/{run}`) and no
+`#/deliberate/{topic}`, `#/incidents`, `#/tester`, `#/tester/{target}`, `#/tester-run/{run}`,
+`#/models`, `#/run/{run}`, `#/deliberation/{run}`) and no
 bundler. It computes its API root from `window.location.pathname`, so it works at `/` locally and
 behind the stripped `/gems-of-destiny/` prefix. A `currentScript`-free classic script is used
 deliberately.
 
 `/login` and `/admin` are separate server-served pages. `/admin` is admin-only and combines the
-account overview with the provider-key manager. API routes under `/api/admin` are guarded by the
+account overview, provider-key manager, and council-model manager. Model icons are provider marks
+rendered inline from the provider id, so a custom model gets its provider's icon automatically.
+API routes under `/api/admin` are guarded by the
 session middleware; the provider-key endpoints additionally check the admin role inside the
 handler. The main SPA redirects to sign-in on `401` and shows the Administration link only to an
 admin session.
@@ -403,15 +427,18 @@ Security-relevant choices:
 
 - all model/incident text is escaped before entering `innerHTML`;
 - all API keys stay server-side; the roster only exposes env var names and a configured flag;
-- the CSP allows same-origin scripts only (plus inline styles for the dynamic orbit/gem styling);
+- the CSP allows same-origin scripts only (plus inline styles for the dynamic orbit/model styling);
 - no external fonts, images, analytics, or CDNs are requested.
 
-The inline `style` attributes are intentional (gem colors, ring progress) and covered by
+The inline `style` attributes are intentional (model colors, ring progress) and covered by
 `style-src 'unsafe-inline'`. Scripts are external only.
 
 ## Extending
 
-**Add a family to the council.** Add a `Gem` to `GEMS` with its provider protocol, default model,
+**Add a model at runtime.** Use `/admin → Council models` (or `POST /api/admin/models`) with a
+name, provider, provider model id, and expert lens. No restart is needed.
+
+**Add a built-in model.** Add a `Model` to `GEMS` with its provider protocol, default model,
 key env, base URL, security lens, coalition lens, and capability vector. Add the env name to
 `.env.example`, the compose environment, `tests/conftest.py`'s cleared-key list, and optionally a
 drill dissent. The router, fusion, UI, and provider parsers are roster-driven. Open-council drill
@@ -420,7 +447,7 @@ content also needs an offer builder and a round-two integration in `app/coalitio
 **Add an incident kind.** Add a profile in `app/routing.py`, a matching `Literal` value in
 `app/schemas.py`, a label in `web/app.js`, and a demo scenario in `app/demo.py`.
 
-**Add a new wire protocol.** Extend `call_provider` and set a new protocol value on the gem. Keep
+**Add a new wire protocol.** Extend `call_provider` and set a new protocol value on the model. Keep
 the response shape `{"text": str, "usage": {"input_tokens": int, "output_tokens": int}}`.
 
 **Add an open-topic area or intent.** Extend the dictionaries in
@@ -428,9 +455,10 @@ the response shape `{"text": str, "usage": {"input_tokens": int, "output_tokens"
 and the form will pick it up through `/api/coalition-meta`.
 
 **Add a provider or fallback target.** Add the provider to `PROVIDERS` in
-`app/provider_routes.py` (label, key env, official base URL), and to the compose/.env pass-through
+`app/provider_catalog.py` (label, key env, official base URL, protocol), add a matching icon in
+`web/app.js`/`web/admin.js`, and add it to the compose/.env pass-through
 if it needs deployment configuration. A new fallback target also needs an entry in
-`FALLBACK_TARGETS` naming its carrier gem and model override env.
+`FALLBACK_TARGETS` naming its carrier model and model override env.
 
 **Replace storage.** Implement the methods used by the two engines and `main.py`. Security:
 `list_incidents`, `get_incident`, `add_incident`, `update_incident`, `list_runs`, `get_run`,

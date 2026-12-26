@@ -1,4 +1,4 @@
-/* Gems of Destiny — sign-in screen. No framework, no build step. */
+/* Infinity — sign-in screen. No framework, no build step. */
 (() => {
   "use strict";
 

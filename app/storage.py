@@ -191,6 +191,136 @@ class Store:
     def coalition_runs_for_deliberation(self, deliberation_id: str) -> list[dict[str, Any]]:
         return [run for run in self.list_coalition_runs() if run.get("deliberation_id") == deliberation_id]
 
+    # ── admin-managed model definitions ────────────────────────────────────
+    def list_custom_models(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("models.json", "models")
+        return copy.deepcopy(items)
+
+    def get_custom_model(self, model_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("models.json", "models"):
+                if item.get("id") == model_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_custom_model(self, model: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("models.json", "models")
+            items.append(copy.deepcopy(model))
+            self._write("models.json", "models", items)
+        return copy.deepcopy(model)
+
+    def update_custom_model(self, model_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        with self._lock:
+            items = self._read("models.json", "models")
+            for item in items:
+                if item.get("id") == model_id:
+                    item.update(copy.deepcopy(patch))
+                    self._write("models.json", "models", items)
+                    return copy.deepcopy(item)
+        return None
+
+    def delete_custom_model(self, model_id: str) -> bool:
+        with self._lock:
+            items = self._read("models.json", "models")
+            remaining = [item for item in items if item.get("id") != model_id]
+            if len(remaining) == len(items):
+                return False
+            self._write("models.json", "models", remaining)
+            return True
+
+    # ── admin-managed provider definitions ─────────────────────────────────
+    def list_custom_providers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("providers.json", "providers")
+        return copy.deepcopy(items)
+
+    def get_custom_provider(self, provider_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("providers.json", "providers"):
+                if item.get("id") == provider_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_custom_provider(self, provider: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("providers.json", "providers")
+            items.append(copy.deepcopy(provider))
+            self._write("providers.json", "providers", items)
+        return copy.deepcopy(provider)
+
+    def update_custom_provider(self, provider_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        with self._lock:
+            items = self._read("providers.json", "providers")
+            for item in items:
+                if item.get("id") == provider_id:
+                    item.update(copy.deepcopy(patch))
+                    self._write("providers.json", "providers", items)
+                    return copy.deepcopy(item)
+        return None
+
+    def delete_custom_provider(self, provider_id: str) -> bool:
+        with self._lock:
+            items = self._read("providers.json", "providers")
+            remaining = [item for item in items if item.get("id") != provider_id]
+            if len(remaining) == len(items):
+                return False
+            self._write("providers.json", "providers", remaining)
+            return True
+
+    # ── tester targets and review runs ─────────────────────────────────────
+    def list_tester_targets(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("tester_targets.json", "targets")
+        return sorted(copy.deepcopy(items), key=lambda item: item.get("created_at", ""), reverse=True)
+
+    def get_tester_target(self, target_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("tester_targets.json", "targets"):
+                if item.get("id") == target_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_tester_target(self, target: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("tester_targets.json", "targets")
+            items.append(copy.deepcopy(target))
+            self._write("tester_targets.json", "targets", items)
+        return copy.deepcopy(target)
+
+    def update_tester_target(self, target_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        with self._lock:
+            items = self._read("tester_targets.json", "targets")
+            for item in items:
+                if item.get("id") == target_id:
+                    item.update(copy.deepcopy(patch))
+                    self._write("tester_targets.json", "targets", items)
+                    return copy.deepcopy(item)
+        return None
+
+    def list_tester_runs(self) -> list[dict[str, Any]]:
+        with self._lock:
+            items = self._read("tester_runs.json", "runs")
+        return sorted(copy.deepcopy(items), key=lambda item: item.get("created_at", ""), reverse=True)
+
+    def get_tester_run(self, run_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            for item in self._read("tester_runs.json", "runs"):
+                if item.get("id") == run_id:
+                    return copy.deepcopy(item)
+        return None
+
+    def add_tester_run(self, run: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            items = self._read("tester_runs.json", "runs")
+            items.append(copy.deepcopy(run))
+            self._write("tester_runs.json", "runs", items)
+        return copy.deepcopy(run)
+
+    def tester_runs_for_target(self, target_id: str) -> list[dict[str, Any]]:
+        return [run for run in self.list_tester_runs() if run.get("target_id") == target_id]
+
 
 def _utc_now() -> str:
     from datetime import datetime, timezone

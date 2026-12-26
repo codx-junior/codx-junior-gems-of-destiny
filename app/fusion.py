@@ -131,7 +131,7 @@ def fuse(
     aligned_count = len(aligned)
     narrative_parts = [
         f"The council assesses this as {top_label.lower()} with {confidence:.0%} confidence. "
-        f"{aligned_count} of {len(successful)} gems align behind this verdict, representing "
+        f"{aligned_count} of {len(successful)} models align behind this verdict, representing "
         f"{consensus:.0%} of the successful routing weight."
     ]
     if top_finding:

@@ -1,4 +1,4 @@
-"""The council engine: run every gem, then hand the opinions to fusion."""
+"""The council engine: run every model, then hand the opinions to fusion."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from . import providers
 from .config import Settings
 from .demo import demo_analysis
 from .fusion import fuse
-from .gems import GEMS
+from .model_registry import ModelRegistry
 from .provider_routes import ProviderKeyStore, ProviderRoute, ProviderRouter
 from .routing import route_incident
 from .storage import Store
@@ -27,19 +27,27 @@ def utc_now() -> str:
 
 
 class CouncilEngine:
-    def __init__(self, store: Store, settings: Settings, provider_router: ProviderRouter | None = None):
+    def __init__(
+        self,
+        store: Store,
+        settings: Settings,
+        provider_router: ProviderRouter | None = None,
+        registry: ModelRegistry | None = None,
+    ):
         self.store = store
         self.settings = settings
         self.provider_router = provider_router or ProviderRouter(ProviderKeyStore(settings.data_dir))
+        self.registry = registry or ModelRegistry(store)
 
     # ── public API ─────────────────────────────────────────────────────────
     async def analyze(self, incident: dict[str, Any], mode: str = "auto") -> dict[str, Any]:
-        routing = route_incident(incident)
+        models = self.registry.all()
+        routing = route_incident(incident, models)
         weights = {item["gem_id"]: item["weight"] for item in routing["weights"]}
         started = time.perf_counter()
         tasks = [
             self._run_expert(gem, incident, weights.get(gem.id, 0.0), mode, index)
-            for index, gem in enumerate(GEMS)
+            for index, gem in enumerate(models)
         ]
         experts = list(await asyncio.gather(*tasks))
         duration_ms = int((time.perf_counter() - started) * 1000)
@@ -54,10 +62,11 @@ class CouncilEngine:
         duration_ms: int = 840,
     ) -> dict[str, Any]:
         """Build a drill-mode run synchronously for the seeded history."""
-        routing = route_incident(incident)
+        models = self.registry.all()
+        routing = route_incident(incident, models)
         weights = {item["gem_id"]: item["weight"] for item in routing["weights"]}
         experts: list[dict[str, Any]] = []
-        for index, gem in enumerate(GEMS):
+        for index, gem in enumerate(models):
             weight = weights.get(gem.id, 0.0)
             analysis = demo_analysis(incident, gem, weight)
             experts.append(self._expert_record(gem, analysis, "demo", index, weight, 320 + index * 45, {"input_tokens": 0, "output_tokens": 0}))
@@ -97,7 +106,7 @@ class CouncilEngine:
                 return self._error_record(
                     gem,
                     f"No key configured for {gem.provider_label} ({gem.api_key_env}) and no usable fallback "
-                    f"({fallback['key_env'] or 'fallback disabled'}); this gem cannot run in live-only mode.",
+                    f"({fallback['key_env'] or 'fallback disabled'}); this model cannot run in live-only mode.",
                     index=index,
                     weight=weight,
                 )
@@ -111,7 +120,7 @@ class CouncilEngine:
                 weight,
                 latency_ms,
                 {"input_tokens": 0, "output_tokens": 0},
-                note=f"No official or fallback key configured for this gem — drill mode used.",
+                note=f"No official or fallback key configured for this model — drill mode used.",
             )
 
         system_prompt, user_prompt = providers.build_messages(gem, incident)
@@ -220,6 +229,7 @@ class CouncilEngine:
             "role": gem.role,
             "provider": provider,
             "provider_id": provider_id,
+            "icon_provider": gem.provider,
             "official_provider": gem.provider_label,
             "model": model,
             "protocol": protocol,
@@ -247,6 +257,7 @@ class CouncilEngine:
             "role": gem.role,
             "provider": gem.provider_label,
             "provider_id": gem.provider,
+            "icon_provider": gem.provider,
             "official_provider": gem.provider_label,
             "model": gem.model(),
             "protocol": gem.protocol,
@@ -281,7 +292,7 @@ class CouncilEngine:
         if fusion is None or not usable:
             errors = "; ".join(f"{e['name']}: {e.get('error')}" for e in experts if e.get("error"))
             raise CouncilError(
-                "No gem produced a usable analysis. "
+                "No model produced a usable analysis. "
                 + (providers.truncate(errors, 300) if errors else "Check provider configuration.")
             )
 
@@ -318,7 +329,7 @@ class CouncilEngine:
             "requested_mode": requested_mode,
             "mode": run_mode,
             "status": "complete",
-            "gem_count": len(GEMS),
+            "gem_count": len(experts),
             "failed_count": len(experts) - len(usable),
             "routing": routing,
             "experts": experts,

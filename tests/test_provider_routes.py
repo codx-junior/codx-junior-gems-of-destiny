@@ -21,11 +21,11 @@ def test_router_prefers_official_provider_then_groq_fallback(tmp_path):
     router = ProviderRouter(keys)
     diamond = GEMS_BY_ID["diamond"]
 
-    routes = router.routes_for(diamond, {"GROQ_API_KEY": "gsk-test-12345678"})
+    routes = router.routes_for(diamond, {"GROQ_API_KEY": "gfixture-openai-test-12345678"})
     assert [(route.mode, route.provider, route.provider_label, route.model, route.fallback) for route in routes] == [
         ("fallback", "groq", "Groq", "llama-3.3-70b-versatile", True)
     ]
-    public = router.public_gem(diamond, {"GROQ_API_KEY": "gsk-test-12345678"})
+    public = router.public_gem(diamond, {"GROQ_API_KEY": "gfixture-openai-test-12345678"})
     assert public["configured"] is False
     assert public["fallback_configured"] is True
     assert public["live_ready"] is True
@@ -33,7 +33,7 @@ def test_router_prefers_official_provider_then_groq_fallback(tmp_path):
 
     routes = router.routes_for(
         diamond,
-        {"OPENAI_API_KEY": "sk-test-12345678", "GROQ_API_KEY": "gsk-test-12345678"},
+        {"OPENAI_API_KEY": "fixture-openai-test-12345678", "GROQ_API_KEY": "gfixture-openai-test-12345678"},
     )
     assert [route.mode for route in routes] == ["official", "fallback"]
     assert routes[0].provider_label == "OpenAI"
@@ -41,11 +41,11 @@ def test_router_prefers_official_provider_then_groq_fallback(tmp_path):
     assert routes[1].provider_label == "Groq"
     assert routes[1].fallback is True
 
-    official_only = router.public_gem(diamond, {"OPENAI_API_KEY": "sk-test-12345678"})
+    official_only = router.public_gem(diamond, {"OPENAI_API_KEY": "fixture-openai-test-12345678"})
     assert official_only["official_configured"] is True
     assert official_only["live_route"] == "official"
 
-    assert router.routes_for(GEMS_BY_ID["opal"], {"GROQ_API_KEY": "gsk-test-12345678"})[0].mode == "official"
+    assert router.routes_for(GEMS_BY_ID["opal"], {"GROQ_API_KEY": "gfixture-openai-test-12345678"})[0].mode == "official"
     assert router.routes_for(GEMS_BY_ID["opal"], {}) == []
 
 
@@ -57,24 +57,24 @@ def test_fallback_target_can_be_grok_or_disabled(tmp_path):
 
     routes = router.routes_for(
         GEMS_BY_ID["diamond"],
-        {"GEMS_FALLBACK_PROVIDER": "xai", "XAI_API_KEY": "xai-test-12345678"},
+        {"GEMS_FALLBACK_PROVIDER": "xai", "XAI_API_KEY": "fixture-xai-test-12345678"},
     )
     assert len(routes) == 1
     assert routes[0].mode == "fallback"
     assert routes[0].provider_label == "xAI"
     assert routes[0].model == "grok-4"
-    # Amethyst already owns xAI, so fallback is not offered for it.
-    assert [route.mode for route in router.routes_for(GEMS_BY_ID["amethyst"], {"XAI_API_KEY": "xai-test-12345678"})] == [
+    # Grok already owns xAI, so fallback is not offered for it.
+    assert [route.mode for route in router.routes_for(GEMS_BY_ID["amethyst"], {"XAI_API_KEY": "fixture-xai-test-12345678"})] == [
         "official"
     ]
-    # Opal can use xAI as its fallback if its Groq key is absent.
+    # Llama can use xAI as its fallback if its Groq key is absent.
     assert router.routes_for(
         GEMS_BY_ID["opal"],
-        {"GEMS_FALLBACK_PROVIDER": "xai", "XAI_API_KEY": "xai-test-12345678"},
+        {"GEMS_FALLBACK_PROVIDER": "xai", "XAI_API_KEY": "fixture-xai-test-12345678"},
     )[0].fallback is True
     assert router.routes_for(
         GEMS_BY_ID["diamond"],
-        {"GEMS_FALLBACK_PROVIDER": "none", "GROQ_API_KEY": "gsk-test-12345678"},
+        {"GEMS_FALLBACK_PROVIDER": "none", "GROQ_API_KEY": "gfixture-openai-test-12345678"},
     ) == []
 
 
@@ -93,10 +93,10 @@ def test_environment_key_wins_over_stored_key(tmp_path):
 
 def test_stored_keys_are_private_and_removable(tmp_path):
     keys = ProviderKeyStore(tmp_path)
-    keys.set_key("groq", "gsk-stored-secret-9999")
+    keys.set_key("groq", "fixture-stored-secret-9999")
     path = tmp_path / "provider_keys.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert keys.resolve("groq", {}) == ("gsk-stored-secret-9999", "stored")
+    assert keys.resolve("groq", {}) == ("fixture-stored-secret-9999", "stored")
     assert keys.clear_key("groq") is True
     assert keys.resolve("groq", {}) == ("", "none")
     assert keys.clear_key("groq") is False
@@ -104,7 +104,7 @@ def test_stored_keys_are_private_and_removable(tmp_path):
 
 def test_provider_admin_endpoints_are_admin_only_and_never_return_raw_keys(client: TestClient):
     assert client.get("/api/admin/providers").status_code == 403
-    assert client.put("/api/admin/providers/openai", json={"key": "sk-user-should-fail"}).status_code == 403
+    assert client.put("/api/admin/providers/openai", json={"key": "fixture-user-should-fail"}).status_code == 403
     assert client.delete("/api/admin/providers/openai").status_code == 403
 
 
@@ -118,7 +118,7 @@ def test_admin_can_save_replace_and_remove_provider_keys(admin_client: TestClien
     assert body["fallback"]["configured"] is False
     assert body["official_configured"] == 0
 
-    secret = "sk-admin-test-secret-1234"
+    secret = "fixture-admin-test-secret-1234"
     saved = admin_client.put("/api/admin/providers/openai", json={"key": secret})
     assert saved.status_code == 200, saved.text
     assert secret not in saved.text
@@ -138,7 +138,7 @@ def test_admin_can_save_replace_and_remove_provider_keys(admin_client: TestClien
 
     assert admin_client.put("/api/admin/providers/openai", json={"key": "short"}).status_code == 422
     assert admin_client.put("/api/admin/providers/openai", json={"key": "has spaces 12345"}).status_code == 422
-    assert admin_client.put("/api/admin/providers/unknown", json={"key": "sk-test-12345678"}).status_code == 404
+    assert admin_client.put("/api/admin/providers/unknown", json={"key": "fixture-openai-test-12345678"}).status_code == 404
 
     removed = admin_client.delete("/api/admin/providers/openai")
     assert removed.status_code == 200
@@ -149,7 +149,7 @@ def test_admin_can_save_replace_and_remove_provider_keys(admin_client: TestClien
 def test_environment_key_blocks_ui_override_and_is_never_returned(
     admin_client: TestClient, monkeypatch
 ):
-    secret = "gsk-environment-secret-5678"
+    secret = "fixture-environment-secret-5678"
     monkeypatch.setenv("GROQ_API_KEY", secret)
     status = admin_client.get("/api/admin/providers")
     assert status.status_code == 200
@@ -159,7 +159,7 @@ def test_environment_key_blocks_ui_override_and_is_never_returned(
     assert groq["can_save"] is False
     assert groq["last4"] == "5678"
 
-    conflict = admin_client.put("/api/admin/providers/groq", json={"key": "gsk-override-12345678"})
+    conflict = admin_client.put("/api/admin/providers/groq", json={"key": "fixture-override-12345678"})
     assert conflict.status_code == 409
     assert "environment variable" in conflict.json()["detail"].lower()
 
@@ -168,7 +168,7 @@ def test_only_groq_stored_key_fallback_makes_all_gems_live(
     admin_client: TestClient,
     monkeypatch,
 ):
-    saved = admin_client.put("/api/admin/providers/groq", json={"key": "gsk-stored-fallback-5678"})
+    saved = admin_client.put("/api/admin/providers/groq", json={"key": "fixture-stored-fallback-5678"})
     assert saved.status_code == 200
     calls: list[dict] = []
 
@@ -201,7 +201,7 @@ def test_only_groq_stored_key_fallback_makes_all_gems_live(
     assert run["mode"] == "live"
     assert run["failed_count"] == 0
     assert len(calls) == 7
-    assert all(call["api_key"] == "gsk-stored-fallback-5678" for call in calls)
+    assert all(call["api_key"] == "fixture-stored-fallback-5678" for call in calls)
     diamond = next(expert for expert in run["experts"] if expert["gem_id"] == "diamond")
     assert diamond["fallback"] is True
     assert diamond["route"] == "fallback"
@@ -223,7 +223,7 @@ def test_only_groq_stored_key_fallback_makes_all_gems_live(
             integration_calls += 1
             payload = {
                 "contribution": "A second-round addition",
-                "builds_on": [{"gem": "Diamond", "idea": "Build on the frame"}],
+                "builds_on": [{"gem": "GPT", "idea": "Build on the frame"}],
                 "refinements": ["Refine"],
                 "safeguards": ["Guardrail"],
                 "open_questions": ["Question"],
@@ -257,8 +257,8 @@ def test_only_groq_stored_key_fallback_makes_all_gems_live(
 
 
 def test_auto_mode_falls_back_to_groq_when_the_official_call_fails(client: TestClient, monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-official-test-1234")
-    monkeypatch.setenv("GROQ_API_KEY", "gsk-fallback-test-5678")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-official-test-1234")
+    monkeypatch.setenv("GROQ_API_KEY", "fixture-fallback-test-5678")
     calls: list[str] = []
 
     async def fake_call(gem, model, system_prompt, user_prompt, settings, api_key, base_url):
@@ -303,10 +303,10 @@ def test_live_ready_count_and_provider_status_are_consistent(tmp_path):
     keys = ProviderKeyStore(tmp_path)
     router = ProviderRouter(keys)
     assert live_ready_count(router, {}) == 0
-    keys.set_key("groq", "gsk-stored-test-1234")
+    keys.set_key("groq", "fixture-stored-test-1234")
     assert live_ready_count(router, {}) == len(GEMS)
     status = router.providers_status({})
-    assert status["official_configured"] == 1  # Groq is Opal's official provider
+    assert status["official_configured"] == 1  # Groq is Llama's official provider
     assert status["fallback"]["configured"] is True
     assert [item["id"] for item in status["providers"]] == [
         "openai",

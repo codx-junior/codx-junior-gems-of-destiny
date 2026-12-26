@@ -162,7 +162,7 @@ def test_convene_council_in_drill_mode(client: TestClient):
 def test_live_only_without_keys_fails_cleanly(client: TestClient):
     response = client.post("/api/incidents/inc_seed_phish/analyze", json={"mode": "live"})
     assert response.status_code == 502
-    assert "No gem produced a usable analysis" in response.json()["detail"]
+    assert "No model produced a usable analysis" in response.json()["detail"]
     assert client.get("/api/incidents/inc_seed_phish").json()["incident"]["status"] == "triaging"
 
 
@@ -201,7 +201,7 @@ def test_gems_endpoint_never_returns_key_material(client: TestClient, monkeypatc
 def test_static_app_and_security_headers(client: TestClient):
     page = client.get("/")
     assert page.status_code == 200
-    assert "Gems of Destiny" in page.text
+    assert "Infinity" in page.text
     csp = page.headers["content-security-policy"]
     assert "script-src 'self'" in csp
     assert "object-src 'none'" in csp

@@ -55,6 +55,6 @@ def test_routing_explains_the_match_for_each_gem():
     topaz = next(item for item in routing["weights"] if item["gem_id"] == "topaz")
     assert topaz["matched_capability"] == "network"
     assert topaz["matched_capability_label"] == "Network forensics"
-    assert "Topaz" in topaz["reason"]
+    assert "Mistral" in topaz["reason"]
     assert topaz["fit"] >= 0.85
     assert topaz["color"].startswith("#")

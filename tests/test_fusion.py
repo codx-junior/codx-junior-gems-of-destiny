@@ -120,7 +120,7 @@ def test_weighted_severity_and_root_cause():
     assert result["attack_stage"] == "Impact"
     assert result["root_cause"] == "The highest-weight cause"
     assert result["disagreements"] == []
-    assert "2 of 2 gems" in result["narrative"]
+    assert "2 of 2 models" in result["narrative"]
 
 
 def test_stage_goes_unclear_when_no_stage_has_enough_weight():

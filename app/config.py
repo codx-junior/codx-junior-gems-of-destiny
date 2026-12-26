@@ -14,7 +14,7 @@ class Settings:
     data_dir: Path
     demo_delay_ms: int = 900
     request_timeout_s: float = 45.0
-    app_version: str = "0.3.0"
+    app_version: str = "0.5.0"
     # Environment-defined accounts. Empty credentials disable that account;
     # authentication itself stays fail-closed unless GEMS_AUTH_DISABLED=1.
     auth_secret: str = ""

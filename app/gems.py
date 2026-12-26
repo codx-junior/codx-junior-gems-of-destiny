@@ -1,10 +1,10 @@
-"""The seven gems: the fixed roster of models that make up the council.
+"""The built-in models that seed the council.
 
-Each gem pairs one model family with one security lens and one broader council
-lens. All seven are consulted for every incident; the router only decides how
-much influence each expert carries in the final fusion. Open questions use the
-same seven models as a coalition: every gem offers its best knowledge, reads
-the other offers, and helps refine one shared plan.
+Each model pairs one provider model with one security lens and one broader
+council lens. These seven are the defaults; administrators can add more models
+at runtime through the model registry, so the mixture grows as new models
+appear. Every model is consulted for each incident; the router only decides
+how much influence each expert carries in the final fusion.
 """
 
 from __future__ import annotations
@@ -55,6 +55,7 @@ class Gem:
     color: str
     color_deep: str
     capabilities: Mapping[str, float]
+    builtin: bool = True
 
     @property
     def name_env(self) -> str:
@@ -102,13 +103,14 @@ class Gem:
             "capabilities": dict(self.capabilities),
             "capability_labels": CAPABILITY_LABELS,
             "configured": self.configured(env),
+            "builtin": self.builtin,
         }
 
 
 GEMS: tuple[Gem, ...] = (
     Gem(
         id="diamond",
-        name="Diamond",
+        name="GPT",
         provider="openai",
         provider_label="OpenAI",
         protocol="openai",
@@ -137,7 +139,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="sapphire",
-        name="Sapphire",
+        name="Claude",
         provider="anthropic",
         provider_label="Anthropic",
         protocol="anthropic",
@@ -166,7 +168,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="emerald",
-        name="Emerald",
+        name="Gemini",
         provider="google",
         provider_label="Google",
         protocol="gemini",
@@ -195,7 +197,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="ruby",
-        name="Ruby",
+        name="DeepSeek",
         provider="deepseek",
         provider_label="DeepSeek",
         protocol="openai",
@@ -224,7 +226,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="topaz",
-        name="Topaz",
+        name="Mistral",
         provider="mistral",
         provider_label="Mistral AI",
         protocol="openai",
@@ -253,7 +255,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="amethyst",
-        name="Amethyst",
+        name="Grok",
         provider="xai",
         provider_label="xAI",
         protocol="openai",
@@ -282,7 +284,7 @@ GEMS: tuple[Gem, ...] = (
     ),
     Gem(
         id="opal",
-        name="Opal",
+        name="Llama",
         provider="groq",
         provider_label="Meta Llama via Groq",
         protocol="openai",
@@ -312,6 +314,28 @@ GEMS: tuple[Gem, ...] = (
 )
 
 GEMS_BY_ID: dict[str, Gem] = {gem.id: gem for gem in GEMS}
+
+# "Gem" is the historical name used throughout the API and stored records.
+# New code can use "Model"; both refer to the same expert definition.
+Model = Gem
+
+# Presets used when an administrator adds a model. The lenses, roles, and
+# capability profiles come from the built-in roster so a new model joins the
+# mixture with a sane, inspectable starting profile.
+LENS_PRESETS: dict[str, dict[str, object]] = {}
+for _gem in GEMS:
+    LENS_PRESETS.setdefault(
+        _gem.lens,
+        {
+            "role": _gem.role,
+            "specialty": _gem.specialty,
+            "tagline": _gem.tagline,
+            "general_role": _gem.general_role,
+            "general_specialty": _gem.general_specialty,
+            "general_tagline": _gem.general_tagline,
+            "capabilities": dict(_gem.capabilities),
+        },
+    )
 
 
 def configured_count(env: Mapping[str, str] | None = None) -> int:

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#060912" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>Administration — Gems of Destiny</title>
+    <title>Administration — Infinity</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -17,10 +17,10 @@
     <main class="auth-shell">
       <section class="auth-card auth-card-wide" aria-labelledby="admin-heading">
         <div class="auth-topline">
-          <a class="brand auth-brand" href="./" aria-label="Back to Gems of Destiny">
-            <span class="logo-gem" aria-hidden="true"><span></span></span>
+          <a class="brand auth-brand" href="./" aria-label="Back to Infinity">
+            <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 36 22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 11c0-4.5 2.7-7 5.7-7 5.2 0 7.8 14 13 14 5.2 0 7.8-14 13-14 3 0 5.7 2.5 5.7 7s-2.7 7-5.7 7c-5.2 0-7.8-14-13-14-5.2 0-7.8 14-13 14C6.7 18 4 15.5 4 11Z"/></svg></span>
             <span class="brand-text">
-              <span class="brand-name">Gems of Destiny</span>
+              <span class="brand-name">Infinity</span>
               <span class="brand-sub">Administration</span>
             </span>
           </a>
@@ -62,14 +62,129 @@
             <span class="badge" id="fallback-badge">Loading fallback…</span>
           </div>
           <p class="auth-note admin-section-lede">
-            Each gem calls its official provider API with that provider's own key. If the official
-            key is missing, the gem falls back to Groq when a Groq key is available. Environment
-            keys always take precedence over keys saved here.
+            Each model calls its official provider API with that provider's own key. Add as many
+            providers as you need, then add models from them below. If an official key is missing,
+            the model falls back to Groq when a Groq key is available. Environment keys always take
+            precedence over keys saved here.
           </p>
           <div class="provider-grid" id="provider-grid"></div>
           <p class="provider-note" id="provider-note"></p>
           <p class="auth-success" id="provider-success" role="status" hidden></p>
           <p class="auth-error" id="provider-error" role="alert" hidden></p>
+
+          <form class="provider-add-form" id="provider-form" novalidate>
+            <div class="admin-section-head">
+              <div>
+                <span class="eyebrow">Dynamic providers</span>
+                <h3 id="provider-form-heading">Add a provider</h3>
+              </div>
+              <button class="btn btn-ghost btn-tiny" id="provider-form-cancel" type="button" hidden>Cancel edit</button>
+            </div>
+            <p class="auth-note admin-section-lede">
+              A provider needs a label, a wire protocol, an official base URL, and optionally the
+              environment variable that supplies its key. Its key can also be saved above.
+            </p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="provider-label">Display name</label>
+                <input class="input" id="provider-label" name="label" type="text" maxlength="80" required placeholder="e.g. OpenRouter" />
+              </div>
+              <div class="field">
+                <label for="provider-id">Provider id <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="provider-id" name="id" type="text" maxlength="48" placeholder="Generated from the name when blank" />
+              </div>
+              <div class="field">
+                <label for="provider-protocol">Protocol</label>
+                <select class="select" id="provider-protocol" name="protocol">
+                  <option value="openai">OpenAI-compatible</option>
+                  <option value="anthropic">Anthropic</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="provider-icon">Icon</label>
+                <select class="select" id="provider-icon" name="icon"></select>
+              </div>
+              <div class="field span-2">
+                <label for="provider-base-url">Official API base URL</label>
+                <input class="input" id="provider-base-url" name="base_url" type="url" maxlength="500" required placeholder="https://api.example.com/v1" />
+              </div>
+              <div class="field span-2">
+                <label for="provider-key-env">Key environment variable <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="provider-key-env" name="key_env" type="text" maxlength="64" placeholder="GEMS_PROVIDER_&lt;ID&gt;_API_KEY when blank" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <div class="form-note"><span class="status-dot"></span><span>The provider becomes available to new models immediately. Built-in providers are protected.</span></div>
+              <button class="btn btn-primary" id="provider-submit" type="submit">Add provider</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="admin-section" aria-labelledby="models-heading">
+          <div class="admin-section-head">
+            <div>
+              <span class="eyebrow">Mixture of experts</span>
+              <h2 id="models-heading">Council models</h2>
+            </div>
+            <span class="badge" id="model-count">Loading models…</span>
+          </div>
+          <p class="auth-note admin-section-lede">
+            Each model is an expert in the mixture. The built-in seven are always present; add a model
+            from any supported provider as new models appear. A new model joins the council, the tester,
+            and the routing mixture on the next run — no restart needed. Built-in model ids are still
+            overridable with <code>GEMS_&lt;ID&gt;_MODEL</code>.
+          </p>
+          <div class="model-admin-grid" id="model-grid"></div>
+          <form class="model-form" id="model-form" novalidate>
+            <div class="admin-section-head">
+              <div>
+                <span class="eyebrow">Add a model</span>
+                <h3 id="model-form-heading">New council expert</h3>
+              </div>
+              <button class="btn btn-ghost btn-tiny" id="model-form-cancel" type="button" hidden>Cancel edit</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="model-name">Display name</label>
+                <input class="input" id="model-name" name="name" type="text" maxlength="80" required placeholder="e.g. Nova" />
+              </div>
+              <div class="field">
+                <label for="model-provider">Provider</label>
+                <select class="select" id="model-provider" name="provider" required></select>
+              </div>
+              <div class="field">
+                <label for="model-id">Model id</label>
+                <input class="input" id="model-id" name="model" type="text" maxlength="160" required placeholder="e.g. gpt-5-mini" />
+              </div>
+              <div class="field">
+                <label for="model-lens">Expert lens</label>
+                <select class="select" id="model-lens" name="lens"></select>
+              </div>
+              <div class="field">
+                <label for="model-role">Security role <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="model-role" name="role" type="text" maxlength="120" placeholder="Uses the lens default when blank" />
+              </div>
+              <div class="field">
+                <label for="model-general-role">Council role <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="model-general-role" name="general_role" type="text" maxlength="120" placeholder="Uses the lens default when blank" />
+              </div>
+              <div class="field span-2">
+                <label for="model-specialty">Specialty <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="model-specialty" name="specialty" type="text" maxlength="300" placeholder="What this expert is responsible for" />
+              </div>
+              <div class="field span-2">
+                <label for="model-tagline">Tagline <span aria-hidden="true">· optional</span></label>
+                <input class="input" id="model-tagline" name="tagline" type="text" maxlength="300" placeholder="One line about what this model brings" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <div class="form-note"><span class="status-dot"></span><span>The lens seeds the model's seven capability weights and its council role. Provider keys are managed above.</span></div>
+              <button class="btn btn-primary" id="model-submit" type="submit">Add model</button>
+            </div>
+            <p class="auth-success" id="model-success" role="status" hidden></p>
+            <p class="auth-error" id="model-error" role="alert" hidden></p>
+          </form>
         </section>
       </section>
     </main>

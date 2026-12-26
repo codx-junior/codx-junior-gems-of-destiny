@@ -1,4 +1,4 @@
-/* Gems of Destiny — a no-build, dependency-free front end. */
+/* Infinity — a no-build, dependency-free front end. */
 (() => {
   "use strict";
 
@@ -36,7 +36,10 @@
     deliberate: { eyebrow: "Open council", title: "Bring any question", nav: "deliberate" },
     deliberation: { eyebrow: "Coalition plan", title: "Coalition plan", nav: "deliberate" },
     incidents: { eyebrow: "Incident queue", title: "Incident queue", nav: "incidents" },
-    gems: { eyebrow: "Specialists", title: "The seven gems", nav: "gems" },
+    tester: { eyebrow: "Tester", title: "Review a target", nav: "tester" },
+    testerRun: { eyebrow: "Tester report", title: "Review report", nav: "tester" },
+    models: { eyebrow: "Council models", title: "Models", nav: "models", view: "gems" },
+    gems: { eyebrow: "Council models", title: "Models", nav: "models", view: "gems" },
     run: { eyebrow: "Council record", title: "Verdict", nav: "council" },
   };
 
@@ -52,6 +55,14 @@
     coalitionMeta: { domains: [], intents: [], phases: {}, samples: [] },
     deliberations: [],
     coalitionRuns: [],
+    testerMeta: { kinds: [], scopes: [], samples: [] },
+    testerTargets: [],
+    testerRuns: [],
+    testerDraft: null,
+    testerSubmitting: false,
+    testerRun: null,
+    testerRunLoading: false,
+    testerRunError: null,
     user: null,
     incidentFilter: "all",
     incidentSearch: "",
@@ -167,12 +178,31 @@
     return `--gem:${esc(color)};--gem-deep:${esc(deep)}`;
   }
 
+  function providerKey(item) {
+    const raw = String(
+      item?.provider_icon || item?.icon_provider || item?.provider_id || item?.provider || item?.official_provider || "",
+    )
+      .trim()
+      .toLowerCase();
+    if (PROVIDER_ALIASES[raw]) return PROVIDER_ALIASES[raw];
+    const known = state.gems.find((gem) => gem.id === item?.gem_id || gem.name === item?.name);
+    if (known?.provider_icon) return PROVIDER_ALIASES[String(known.provider_icon).toLowerCase()] || known.provider_icon;
+    if (known?.provider) return PROVIDER_ALIASES[String(known.provider).toLowerCase()] || known.provider;
+    return "generic";
+  }
+
+  function providerGlyph(item) {
+    const key = providerKey(item);
+    const label = item?.provider_label || item?.provider || key;
+    return `<span class="model-glyph provider-${esc(key)}" style="${gemStyle(item)}" title="${esc(label)}" aria-hidden="true">${PROVIDER_ICONS[key] || PROVIDER_ICONS.generic}</span>`;
+  }
+
   function miniGem(item) {
-    return `<span class="mini-gem" style="${gemStyle(item)}" aria-hidden="true"><span class="gem-facet"></span></span>`;
+    return `<span class="mini-gem">${providerGlyph(item)}</span>`;
   }
 
   function gemFacet(item, className = "gem-facet") {
-    return `<span class="${className}"></span>`;
+    return providerGlyph(item);
   }
 
   function consensusBar(value) {
@@ -213,6 +243,75 @@
 
   const ICON_ARROW = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
   const ICON_PLUS = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+
+  /* Provider marks used instead of gem facets. The map is keyed by provider id
+     so a newly added model automatically gets its provider's icon. */
+  const PROVIDER_ICONS = {
+    openai:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 3.5a4 4 0 0 1 3.6 5.7"/><path d="M19.8 8.2a4 4 0 0 1-2.2 6.4"/><path d="M18.6 16.9a4 4 0 0 1-6.5 2.6"/><path d="M12 20.5a4 4 0 0 1-3.6-5.7"/><path d="M4.2 15.8a4 4 0 0 1 2.2-6.4"/><path d="M5.4 7.1A4 4 0 0 1 11.9 4.5"/></svg>',
+    anthropic:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 19 10.5 5h3L19 19"/><path d="M7.4 14.2h9.2"/></svg>',
+    google:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2c.7 5.2 4.8 9.3 10 10-5.2.7-9.3 4.8-10 10-.7-5.2-4.8-9.3-10-10 5.2-.7 9.3-4.8 10-10Z"/></svg>',
+    deepseek:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14.5c3-5.2 7.5-8.2 13.2-6.8 2 .5 3.8 2 4.8 4.1-2.4-.5-4 .2-5.4 1.7-2 2.1-4.6 3.4-8.2 3.4-2.1 0-3.6-.7-4.4-2.4Z"/><circle cx="16.4" cy="11.2" r=".8" fill="currentColor" stroke="none"/></svg>',
+    mistral:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 19V6h3l5 6 5-6h3v13"/><path d="M4 11.5h3M17 11.5h3"/></svg>',
+    xai:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4.5 20 19.5M20 4.5 4 19.5"/><path d="M7 19.5h4"/></svg>',
+    groq:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m13.5 2-7.2 11h5L10.5 22l7.2-11h-5l.8-9Z"/></svg>',
+    openrouter:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h4l6-5M11 12l6 5"/></svg>',
+    together:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>',
+    ollama:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20v-6c-1.8-1.2-2.2-4.7-.4-7.4L8 4.5l1.3 3.3c1.7-.7 3.7-.7 5.4 0L16 4.5l1.4 2.1c1.8 2.7 1.4 6.2-.4 7.4v6"/><path d="M9 13.5h.1M15 13.5h.1"/></svg>',
+    cohere:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5h6v14H5M13 5h6M13 12h6M13 19h6"/></svg>',
+    perplexity:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8 12 3l7 5M5 8v9l7 4 7-4V8M5 8l7 4 7-4"/></svg>',
+    azure:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M13 3 4 20h7l2-5 7-3-7-9Z"/><path d="m11 15 2 5 7-3"/></svg>',
+    bedrock:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5M3 17l9 5 9-5"/></svg>',
+    qwen:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7a5 5 0 1 0 5 5M12 12h9"/></svg>',
+    moonshot:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M19 15.5A8 8 0 0 1 8.5 5a8 8 0 1 0 10.5 10.5Z"/></svg>',
+    zhipu:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M8 9.5h8M8 14.5h8M12 3v18"/></svg>',
+    meta:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12c0-4 2.2-6.5 5-6.5 3.6 0 5.2 13 8.8 13 2.8 0 5-2.5 5-6.5s-2.2-6.5-5-6.5C13.2 5.5 11.6 18.5 8 18.5 5.2 18.5 3 16 3 12Z"/></svg>',
+    generic:
+      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5v3.5M15 2.5v3.5M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/></svg>',
+  };
+  const PROVIDER_ALIASES = {
+    openai: "openai",
+    anthropic: "anthropic",
+    google: "google",
+    "google gemini": "google",
+    gemini: "google",
+    deepseek: "deepseek",
+    mistral: "mistral",
+    "mistral ai": "mistral",
+    xai: "xai",
+    grok: "xai",
+    groq: "groq",
+    openrouter: "openrouter",
+    together: "together",
+    ollama: "ollama",
+    cohere: "cohere",
+    perplexity: "perplexity",
+    azure: "azure",
+    bedrock: "bedrock",
+    qwen: "qwen",
+    moonshot: "moonshot",
+    zhipu: "zhipu",
+    meta: "meta",
+    "meta llama via groq": "groq",
+    llama: "groq",
+  };
 
   /* ── toast + network ──────────────────────────────────────────────────── */
 
@@ -267,16 +366,19 @@
   }
 
   async function refreshCore() {
-    const [meRes, overviewRes, incidentsRes, runsRes, gemsRes, samplesRes, metaRes, deliberationsRes, coalitionRunsRes] = await Promise.all([
+    const [meRes, overviewRes, incidentsRes, runsRes, gemsRes, samplesRes, metaRes, deliberationsRes, coalitionRunsRes, testerMetaRes, testerTargetsRes, testerRunsRes] = await Promise.all([
       api("auth/me"),
       api("overview"),
       api("incidents"),
       api("runs?limit=100"),
-      api("gems"),
+      api("models"),
       api("samples"),
       api("coalition-meta"),
       api("deliberations"),
       api("coalition-runs?limit=100"),
+      api("tester/meta"),
+      api("tester/targets"),
+      api("tester/runs?limit=100"),
     ]);
     state.user = meRes.user || null;
     state.overview = overviewRes;
@@ -288,6 +390,9 @@
     state.coalitionMeta = metaRes;
     state.deliberations = deliberationsRes.deliberations || [];
     state.coalitionRuns = coalitionRunsRes.runs || [];
+    state.testerMeta = testerMetaRes || state.testerMeta;
+    state.testerTargets = testerTargetsRes.targets || [];
+    state.testerRuns = testerRunsRes.runs || [];
     renderUserChip();
     updateChrome();
   }
@@ -335,8 +440,8 @@
     });
     const liveText = $("#live-pill-text");
     if (liveText) {
-      if (mode === "demo") liveText.textContent = "Drill mode · 7 specialists";
-      else if (mode === "hybrid") liveText.textContent = `${live}/${total} gems live`;
+      if (mode === "demo") liveText.textContent = `Drill mode · ${total} models`;
+      else if (mode === "hybrid") liveText.textContent = `${live}/${total} models live`;
       else if (official < total) liveText.textContent = "Live via fallback";
       else liveText.textContent = "Full council live";
     }
@@ -358,8 +463,9 @@
   function showView(name) {
     const boot = $("#boot-screen");
     if (boot) boot.hidden = true;
+    const viewId = VIEW_META[name]?.view || name;
     $$(".view").forEach((view) => {
-      view.hidden = view.id !== `view-${name}`;
+      view.hidden = view.id !== `view-${viewId}`;
     });
   }
 
@@ -378,7 +484,7 @@
     const eyebrow = $("#page-eyebrow");
     if (title) title.textContent = meta.title;
     if (eyebrow) eyebrow.textContent = meta.eyebrow;
-    document.title = `${meta.title} — Gems of Destiny`;
+    document.title = `${meta.title} — Infinity`;
     const cta = $(".topbar-cta");
     if (cta) cta.hidden = ["council", "deliberate", "deliberation"].includes(route.name);
   }
@@ -405,7 +511,9 @@
   function handleRoute() {
     if (!state.booted) return;
     const route = parseRoute();
-    if (!VIEW_META[route.name] || (["run", "deliberation"].includes(route.name) && !route.id)) {
+    // "gems" is the historical route name; the canonical route is "models".
+    if (route.name === "gems") route.name = "models";
+    if (!VIEW_META[route.name] || (["run", "deliberation", "testerRun"].includes(route.name) && !route.id)) {
       window.location.replace("#/overview");
       return;
     }
@@ -418,9 +526,11 @@
     if (route.name === "council") renderCouncil(route);
     if (route.name === "deliberate") renderDeliberate(route);
     if (route.name === "incidents") renderIncidents();
-    if (route.name === "gems") renderGems();
+    if (route.name === "tester") renderTester(route);
+    if (route.name === "models") renderGems();
     if (route.name === "run") loadRun(route.id);
     if (route.name === "deliberation") loadDeliberationRun(route.id);
+    if (route.name === "testerRun") loadTesterRun(route.id);
     window.scrollTo(0, 0);
   }
 
@@ -434,7 +544,7 @@
         const radius = 40.5;
         const x = 50 + radius * Math.cos(angle);
         const y = 50 + radius * Math.sin(angle);
-        return `<div class="orbit-node" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;${gemStyle(gem)};--delay:-${(index * 0.85).toFixed(2)}s;--pulse-delay:-${(index * 0.28).toFixed(2)}s"><span class="gem-facet"></span><span class="orbit-name">${esc(gem.name)}</span></div>`;
+        return `<div class="orbit-node" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;${gemStyle(gem)};--delay:-${(index * 0.85).toFixed(2)}s;--pulse-delay:-${(index * 0.28).toFixed(2)}s">${providerGlyph(gem)}<span class="orbit-name">${esc(gem.name)}</span></div>`;
       })
       .join("");
     return `<span class="orbit-ring ring-one"></span><span class="orbit-ring ring-two"></span><span class="orbit-ring ring-three"></span><span class="orbit-ring ring-four"></span><div class="orbit-core"><span>${esc(coreLabel)}</span><strong>${esc(coreStrong)}</strong></div><span class="sr-only">${count} specialists orbiting the fusion core</span>${nodes}`;
@@ -485,7 +595,7 @@
               ? (stats.official_gems ?? 0) === (stats.total_gems ?? state.gems.length)
                 ? "Full live council"
                 : `${stats.official_gems ?? 0} official · ${(stats.live_gems ?? 0) - (stats.official_gems ?? 0)} via ${fallbackName()}`
-              : "Hybrid · some gems still need a key",
+              : "Hybrid · some models still need a key",
       },
     ];
     $("#stat-strip").innerHTML = cards
@@ -517,20 +627,20 @@
     const recent = (state.overview?.recent_runs || state.runs).slice(0, 4);
     $("#recent-runs").innerHTML = recent.length
       ? recent.map(renderRunRow).join("")
-      : emptyState("No council sessions yet", "Convene the seven gems on an incident and the verdict will be recorded here.");
+      : emptyState("No council sessions yet", "Convene the models on an incident and the verdict will be recorded here.");
 
     const recentDeliberations = (state.overview?.recent_deliberations || state.coalitionRuns).slice(0, 4);
     const deliberationsSlot = $("#recent-deliberations");
     if (deliberationsSlot) {
       deliberationsSlot.innerHTML = recentDeliberations.length
         ? recentDeliberations.map(renderDeliberationRow).join("")
-        : emptyState("No coalition plans yet", "Bring any question to the open council. All seven gems will work on one shared approach.");
+        : emptyState("No coalition plans yet", "Bring any question to the open council. All models will work on one shared approach.");
     }
 
     $("#roster-list").innerHTML = state.gems
       .map(
         (gem) => `<div class="roster-row">
-          <span class="roster-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
+          <span class="roster-gem" aria-hidden="true">${providerGlyph(gem)}</span>
           <div class="roster-info"><div class="roster-name">${esc(gem.name)}</div><div class="roster-role">${esc(gem.general_role || gem.role)}</div></div>
           <span class="roster-mode ${liveReady(gem) ? "live" : ""}">${liveReady(gem) ? (officialReady(gem) ? "Live" : "Fallback") : "Drill"}</span>
         </div>`,
@@ -544,7 +654,7 @@
     const mode = run.mode || "demo";
     const gem = state.gems[0] || { color: "#c8dcff", color_deep: "#8fb1ff" };
     return `<a class="run-row" href="#/run/${encodeURIComponent(run.id)}">
-      <span class="mini-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <span class="mini-gem">${providerGlyph(gem)}</span>
       <div class="run-main">
         <div class="run-title">${esc(incidentTitle)}</div>
         <div class="run-verdict">${esc(weight)}</div>
@@ -560,7 +670,7 @@
     const mode = run.mode || "demo";
     const gem = state.gems[0] || { color: "#c8dcff", color_deep: "#8fb1ff" };
     return `<a class="run-row deliberation-row" href="#/deliberation/${encodeURIComponent(run.id)}">
-      <span class="mini-gem" style="${gemStyle(gem)}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <span class="mini-gem">${providerGlyph(gem)}</span>
       <div class="run-main">
         <div class="run-title">${esc(title)}</div>
         <div class="run-verdict">${esc(clip(headline, 150))}</div>
@@ -581,14 +691,14 @@
     if (banner) {
       const copy =
         live === 0
-          ? "No official or fallback keys detected. All seven gems answer through the built-in drill engine, and every result is labelled as such."
+          ? `No official or fallback keys detected. All ${total} models answer through the built-in drill engine, and every result is labelled as such.`
           : live === total && official === total
-            ? "Every gem has its official provider key and answers through its official API."
+            ? "Every model has its official provider key and answers through its official API."
             : live === total
-              ? `${official} gems use their official provider; the rest answer through ${fallback} fallback. Both official and fallback calls are live.`
-              : `${official} official and ${live - official} fallback routes are ready; the remaining gems stay in drill mode and the run is labelled hybrid.`;
+              ? `${official} models use their official provider; the rest answer through ${fallback} fallback. Both official and fallback calls are live.`
+              : `${official} official and ${live - official} fallback routes are ready; the remaining models stay in drill mode and the run is labelled hybrid.`;
       banner.innerHTML = `<div class="gem-banner">
-        <div class="gem-banner-copy"><strong>${live} of ${total} gems have a live route</strong><span>${esc(copy)}</span></div>
+        <div class="gem-banner-copy"><strong>${live} of ${total} models have a live route</strong><span>${esc(copy)}</span></div>
         <div class="gem-banner-meter"><span class="consensus"><span class="consensus-track"><span class="consensus-fill" style="width:${pct(live / Math.max(1, total))}%"></span></span></span><span class="badge badge-mode-${live === 0 ? "demo" : live === total ? "live" : "hybrid"}">${live}/${total} live</span>${live > official ? `<span class="badge badge-fallback">${live - official} fallback</span>` : ""}</div>
       </div>`;
     }
@@ -615,7 +725,7 @@
             : `Set ${gem.api_key_env}${gem.fallback?.key_env ? ` or ${gem.fallback.key_env}` : ""} to go live`;
         return `<article class="gem-card" style="${gemStyle(gem)}">
           <div class="gem-card-head">
-            <span class="gem-orb" aria-hidden="true"><span class="gem-facet"></span></span>
+            <span class="gem-orb" aria-hidden="true">${providerGlyph(gem)}</span>
             <div class="gem-card-title">
               <h2 class="gem-name">${esc(gem.name)}</h2>
               <div class="gem-model">${esc(gem.provider_label)} · ${esc(gem.model)}</div>
@@ -679,7 +789,7 @@
         <div>
           <span class="eyebrow">${existing ? "Reconvene" : "Session setup"}</span>
           <h2>${existing ? "Bring this signal back to the council" : "Describe the signal"}</h2>
-          <p>${existing ? "The evidence below will be sent to all seven gems again, with fresh analysis." : "Give the council enough signal to reason about. The gems will not fetch external telemetry or run actions on their own."}</p>
+          <p>${existing ? "The evidence below will be sent to all models again, with fresh analysis." : "Give the council enough signal to reason about. The models will not fetch external telemetry or run actions on their own."}</p>
         </div>
       </div>
       ${readonly}
@@ -708,7 +818,7 @@
           <div class="field span-2">
             <label for="incident-description">What happened?</label>
             <textarea class="textarea" id="incident-description" name="description" maxlength="6000" minlength="12" required placeholder="Describe the evidence, who or what is affected, and what you have already checked. Avoid pasting credentials or secrets." ${disabled}>${esc(data.description || "")}</textarea>
-            <p class="field-hint">Keep it factual. The gems will separate what is known from what is still a hypothesis.</p>
+            <p class="field-hint">Keep it factual. The models will separate what is known from what is still a hypothesis.</p>
           </div>
           <div class="field span-2">
             <label for="incident-indicators">Indicators <span aria-hidden="true">· optional</span></label>
@@ -720,7 +830,7 @@
             <div class="mode-options" role="radiogroup" aria-label="Analysis mode">
               <label class="mode-option">
                 <input type="radio" name="mode" value="auto" checked />
-                <span><strong>Best available</strong><small>Use each gem's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} gems have a live route.</small></span>
+                <span><strong>Best available</strong><small>Use each model's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} models have a live route.</small></span>
               </label>
               <label class="mode-option">
                 <input type="radio" name="mode" value="demo" />
@@ -786,41 +896,49 @@
   function showCouncilOverlay(incidentTitle, mode, variant = "security") {
     const overlay = $("#council-overlay");
     const isCoalition = variant === "coalition";
+    const isTester = variant === "tester";
     const modeText =
       mode === "demo"
         ? "Drill-only session · no external providers"
         : "Best available · official provider → fallback → drill";
     overlay.innerHTML = `<div class="overlay-card">
       <div class="overlay-orbit" id="overlay-orbit" aria-hidden="true"></div>
-      <h2 class="overlay-title">${isCoalition ? "The coalition is <em>building.</em>" : "The council is <em>deliberating.</em>"}</h2>
+      <h2 class="overlay-title">${isCoalition ? "The coalition is <em>building.</em>" : isTester ? "The tester is <em>reviewing.</em>" : "The council is <em>deliberating.</em>"}</h2>
       <p class="overlay-status" id="overlay-status"></p>
       <div class="overlay-bar" aria-hidden="true"><span></span></div>
       <p class="overlay-hint">${esc(modeText)} · ${esc(incidentTitle)}</p>
     </div>`;
     overlay.hidden = false;
     document.body.style.overflow = "hidden";
-    renderOrbit($("#overlay-orbit"), state.gems, ...(isCoalition ? ["Building", "Plan"] : ["Weighing", "Verdict"]));
+    renderOrbit($("#overlay-orbit"), state.gems, ...(isCoalition ? ["Building", "Plan"] : isTester ? ["Reviewing", "Report"] : ["Weighing", "Verdict"]));
     const messages = isCoalition
       ? [
-          "Seven gems are preparing their best offers…",
+          "Models are preparing their best offers…",
           "Everyone is reading the whole council now…",
           "The second round is adding, combining, and sharpening…",
           "The fusion core is weaving one shared plan…",
         ]
       : [
-          "Routing the signal across seven lenses…",
-          "Every gem is testing the evidence through its own specialty…",
+          "Routing the signal across every lens…",
+          "Every model is testing the evidence through its own specialty…",
           "The fusion core is weighing agreement and preserving dissent…",
           "Writing the playbook and sealing the record…",
         ];
+    const testerMessages = [
+      "Collecting passive evidence from the target…",
+      "Every model is reviewing the evidence through its own lens…",
+      "The fusion core is merging findings and keeping dissent…",
+      "Writing the safe test plan and sealing the report…",
+    ];
     let index = 0;
     const status = $("#overlay-status");
-    if (status) status.textContent = messages[0];
+    const activeMessages = isTester ? testerMessages : messages;
+    if (status) status.textContent = activeMessages[0];
     window.clearInterval(overlayTimer);
     overlayTimer = window.setInterval(() => {
       index = (index + 1) % messages.length;
       const current = $("#overlay-status");
-      if (current) current.textContent = messages[index];
+      if (current) current.textContent = activeMessages[index];
     }, 1700);
   }
 
@@ -952,7 +1070,7 @@
         <div>
           <span class="eyebrow">${existing ? "Reconvene" : "Question setup"}</span>
           <h2>${existing ? "Bring this question back to the coalition" : "What should the council work through?"}</h2>
-          <p>${existing ? "The same question will go through both rounds again, with fresh contributions." : "Seven gems will make independent offers, read each other's thinking, and refine one shared plan. The more context you give, the less they have to guess."}</p>
+          <p>${existing ? "The same question will go through both rounds again, with fresh contributions." : "Every model will make independent offers, read each other's thinking, and refine one shared plan. The more context you give, the less they have to guess."}</p>
         </div>
       </div>
       ${readonly}
@@ -984,7 +1102,7 @@
             <div class="mode-options" role="radiogroup" aria-label="Council mode">
               <label class="mode-option">
                 <input type="radio" name="mode" value="auto" checked />
-                <span><strong>Best available</strong><small>Use each gem's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} gems have a live route.</small></span>
+                <span><strong>Best available</strong><small>Use each model's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} models have a live route.</small></span>
               </label>
               <label class="mode-option">
                 <input type="radio" name="mode" value="demo" />
@@ -994,7 +1112,7 @@
           </div>
         </div>
         <div class="form-actions">
-          <div class="form-note"><span class="status-dot"></span><span>Two rounds · all seven gems · no winner. The result is advice; the decision stays yours.</span></div>
+          <div class="form-note"><span class="status-dot"></span><span>Two rounds · all models · no winner. The result is advice; the decision stays yours.</span></div>
           <button class="btn btn-primary" id="deliberate-submit" type="submit"><span>${existing ? "Reconvene the coalition" : "Convene the open council"}</span>${ICON_ARROW}</button>
         </div>
       </form>`;
@@ -1090,6 +1208,400 @@
       state.deliberationSubmitting = false;
       const currentButton = $("#deliberate-submit");
       if (currentButton) currentButton.disabled = false;
+    }
+  }
+
+  /* ── tester: review repos, websites, and apps ─────────────────────────── */
+
+  function testerLabel(entries, id) {
+    return (entries || []).find((item) => item.id === id)?.label || cap(String(id || "other").replace(/-/g, " "));
+  }
+
+  function renderTesterHistory() {
+    const slot = $("#tester-history");
+    if (!slot) return;
+    const runs = state.testerRuns.slice(0, 6);
+    slot.innerHTML = runs.length
+      ? runs
+          .map((run) => {
+            return `<a class="history-row" href="#/tester-run/${encodeURIComponent(run.id)}">
+              <span class="history-dot"></span>
+              <span class="history-main"><strong>${esc(run.target_title || "Untitled target")}</strong><small>${esc(run.kind_label || testerLabel(state.testerMeta.kinds, run.kind))} · ${esc(run.findings ?? 0)} findings · ${esc(formatTimeAgo(run.created_at))}</small></span>
+              <span class="history-arrow" aria-hidden="true">→</span>
+            </a>`;
+          })
+          .join("")
+      : `<p class="panel-hint">No reviews yet. Point the tester at your first target.</p>`;
+  }
+
+  function renderTester(route) {
+    const slot = $("#tester-form-slot");
+    if (!slot) return;
+    const existing = route.id ? state.testerTargets.find((item) => item.id === route.id) : null;
+    if (route.id && !existing) {
+      slot.innerHTML = emptyState("Target not found", "It may have been removed, or the link is incorrect. Start a new review instead.");
+      renderTesterHistory();
+      return;
+    }
+    const data = existing || state.testerDraft || {
+      title: "",
+      kind: "website",
+      target: "",
+      scope: "all",
+      description: "",
+      source: "",
+      fetch: true,
+    };
+    if (!existing) state.testerDraft = null;
+    const disabled = existing ? "disabled" : "";
+    const kinds = labelsFrom(state.testerMeta.kinds);
+    const scopes = labelsFrom(state.testerMeta.scopes);
+    const liveCount = state.gems.filter((gem) => liveReady(gem)).length;
+    const fallbackReady = state.gems.some((gem) => gem.fallback?.enabled);
+    const fallback = fallbackName();
+    const total = state.gems.length || 7;
+    const readonly = existing
+      ? `<div class="readonly-banner"><span class="status-dot"></span><span><strong>Existing target · ${esc(existing.id)}</strong> — the target details are read-only here. Choose a mode and review it again, or start a new target.</span></div>`
+      : "";
+    const checked = data.fetch ? "checked" : "";
+    slot.innerHTML = `
+      <div class="form-intro">
+        <div>
+          <span class="eyebrow">${existing ? "Review again" : "Tester setup"}</span>
+          <h2>${existing ? "Bring this target back to the tester" : "What should the council review?"}</h2>
+          <p>${existing ? "The same evidence will be reviewed again with fresh findings and tests." : "Name the target and describe what matters. A public URL is fetched passively; private hosts are never fetched."}</p>
+        </div>
+      </div>
+      ${readonly}
+      <form id="tester-form" class="council-form" data-existing="${existing ? "true" : "false"}" novalidate>
+        <div class="form-grid">
+          <div class="field span-2">
+            <label for="tester-title">Review title</label>
+            <input class="input" id="tester-title" name="title" type="text" maxlength="160" minlength="3" required placeholder="e.g. Customer portal security review" value="${esc(data.title || "")}" ${disabled} />
+          </div>
+          <div class="field">
+            <label for="tester-kind">What is the target?</label>
+            <select class="select" id="tester-kind" name="kind" ${disabled}>${optionTags(Object.keys(kinds), kinds, data.kind || "website")}</select>
+          </div>
+          <div class="field">
+            <label for="tester-scope">Focus</label>
+            <select class="select" id="tester-scope" name="scope" ${disabled}>${optionTags(Object.keys(scopes), scopes, data.scope || "all")}</select>
+          </div>
+          <div class="field span-2">
+            <label for="tester-target">Target URL or identifier <span aria-hidden="true">· optional</span></label>
+            <input class="input" id="tester-target" name="target" type="text" maxlength="500" placeholder="https://example.com or github.com/org/repo" value="${esc(data.target || "")}" ${disabled} />
+            <p class="field-hint">Only public http(s) URLs can be fetched. Add a URL with a private or reserved address and the tester refuses to fetch it.</p>
+          </div>
+          <div class="field span-2">
+            <label for="tester-description">What should the review focus on?</label>
+            <textarea class="textarea" id="tester-description" name="description" maxlength="6000" minlength="12" required placeholder="Describe the target, its users, what is sensitive, and what you want to learn." ${disabled}>${esc(data.description || "")}</textarea>
+          </div>
+          <div class="field span-2">
+            <label for="tester-source">Source or artifact <span aria-hidden="true">· optional</span></label>
+            <textarea class="textarea" id="tester-source" name="source" maxlength="20000" placeholder="Paste selected code, config, README, or requirements. Do not paste secrets or production credentials." ${disabled}>${esc(data.source || "")}</textarea>
+            <p class="field-hint">The source is treated as untrusted evidence. Keep secrets out of this field.</p>
+          </div>
+          <div class="field span-2">
+            <label class="mode-option tester-fetch-option">
+              <input type="checkbox" name="fetch" ${checked} ${disabled} />
+              <span><strong>Passively fetch a public URL</strong><small>When the target is a public http(s) URL, collect response headers, visible page text, and deterministic checks. No crawling or active probing.</small></span>
+            </label>
+          </div>
+          <div class="field span-2">
+            <span class="label">Review mode</span>
+            <div class="mode-options" role="radiogroup" aria-label="Review mode">
+              <label class="mode-option">
+                <input type="radio" name="mode" value="auto" checked />
+                <span><strong>Best available</strong><small>Use each model's official provider first${fallbackReady ? `, then ${fallback} fallback` : ""}; otherwise the drill engine. ${liveCount} of ${total} models have a live route.</small></span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="mode" value="demo" />
+                <span><strong>Drill only</strong><small>Run the local tester simulation without fetching the target or contacting any model provider.</small></span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="form-actions">
+          <div class="form-note"><span class="status-dot"></span><span>Passive, advisory review. No exploitation, scan, or write action is performed.</span></div>
+          <button class="btn btn-primary" id="tester-submit" type="submit"><span>${existing ? "Review again" : "Run the tester"}</span>${ICON_ARROW}</button>
+        </div>
+      </form>`;
+
+    const samples = state.testerMeta.samples || [];
+    $("#tester-sample-list").innerHTML = samples.length
+      ? samples
+          .map(
+            (sample, index) => `<button class="sample-btn" type="button" data-action="load-tester-sample" data-sample-index="${index}">
+              <strong>${esc(sample.label)}</strong><span>${esc(kinds[sample.kind] || testerLabel(state.testerMeta.kinds, sample.kind))} · ${esc(scopes[sample.scope] || testerLabel(state.testerMeta.scopes, sample.scope))}</span>
+            </button>`,
+          )
+          .join("")
+      : emptyState("No sample targets", "Describe your own target in the form instead.");
+    renderTesterHistory();
+  }
+
+  function readTesterForm(form) {
+    const elements = form.elements;
+    return {
+      title: elements.title.value.trim(),
+      kind: elements.kind.value,
+      target: elements.target.value.trim(),
+      scope: elements.scope.value,
+      description: elements.description.value.trim(),
+      source: elements.source.value.trim(),
+      fetch: Boolean(elements.fetch?.checked),
+      mode: elements.mode.value,
+    };
+  }
+
+  function fillTesterSample(form, sample) {
+    const elements = form.elements;
+    elements.title.value = sample.title || "";
+    elements.kind.value = sample.kind || "website";
+    elements.target.value = sample.target || "";
+    elements.scope.value = sample.scope || "all";
+    elements.description.value = sample.description || "";
+    elements.source.value = sample.source || "";
+    if (elements.fetch) elements.fetch.checked = Boolean(sample.fetch);
+    form.querySelector('input[name="mode"][value="auto"]')?.focus();
+    $("#tester-title")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  async function submitTester(form) {
+    if (state.testerSubmitting) return;
+    const data = readTesterForm(form);
+    const existing = form.dataset.existing === "true" && state.route.id;
+    if (!existing) {
+      if (data.title.length < 3) {
+        toast("Give the review a title of at least 3 characters.", "error");
+        $("#tester-title")?.focus();
+        return;
+      }
+      if (data.description.length < 12) {
+        toast("Add a description of at least 12 characters so the models have something to review.", "error");
+        $("#tester-description")?.focus();
+        return;
+      }
+    }
+    const submitButton = $("#tester-submit");
+    state.testerSubmitting = true;
+    if (submitButton) submitButton.disabled = true;
+    showCouncilOverlay(data.title || "Existing target", data.mode, "tester");
+    try {
+      let targetId = existing;
+      if (!targetId) {
+        const created = await api("tester/targets", {
+          method: "POST",
+          body: JSON.stringify({
+            title: data.title,
+            kind: data.kind,
+            target: data.target,
+            scope: data.scope,
+            description: data.description,
+            source: data.source,
+            fetch: data.fetch,
+          }),
+        });
+        targetId = created.target.id;
+      }
+      const result = await api(`tester/targets/${encodeURIComponent(targetId)}/review`, {
+        method: "POST",
+        body: JSON.stringify({ mode: data.mode }),
+      });
+      hideCouncilOverlay();
+      await refreshCore().catch(() => {});
+      toast("The tester has returned a review.", "success");
+      window.location.hash = `#/tester-run/${encodeURIComponent(result.run.id)}`;
+    } catch (error) {
+      hideCouncilOverlay();
+      toast(error.message || "The tester could not complete the review.", "error");
+    } finally {
+      state.testerSubmitting = false;
+      const currentButton = $("#tester-submit");
+      if (currentButton) currentButton.disabled = false;
+    }
+  }
+
+  function findingSeverityBadge(severity) {
+    return `<span class="badge badge-sev-${esc(severity || "medium")}">${esc(cap(severity || "medium"))}</span>`;
+  }
+
+  function renderTesterRun(run) {
+    const target = run.target || {};
+    const evidence = run.evidence || {};
+    const synthesis = run.synthesis || {};
+    const stats = synthesis.stats || {};
+    const findings = synthesis.findings || [];
+    const tests = synthesis.tests || [];
+    const improvements = synthesis.improvements || [];
+    const contributions = run.contributions || [];
+    const checks = evidence.checks || {};
+    const mode = run.mode || "demo";
+    const missingHeaders = checks.missing_security_headers || [];
+    const evidenceFacts = evidence.fetched
+      ? `<span><b>Fetched</b> ${esc(evidence.final_url || evidence.url)}</span>
+         <span><b>Status</b> ${esc(evidence.status ?? "—")}</span>
+         <span><b>Title</b> ${esc(evidence.title || "—")}</span>`
+      : `<span><b>Evidence</b> ${esc(evidence.error || "No passive fetch was performed.")}</span>`;
+    const evidenceDetail = evidence.fetched
+      ? `<div class="tester-evidence-grid">
+          <div><h4>Missing security headers</h4>${missingHeaders.length ? `<ul class="caveat-list">${missingHeaders.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>` : `<p>All tracked headers were present.</p>`}</div>
+          <div><h4>Cookie notes</h4>${(checks.cookie_notes || []).length ? `<ul class="caveat-list">${checks.cookie_notes.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>` : `<p>No cookie issues were observed.</p>`}</div>
+          <div><h4>Page signals</h4><p>${esc(checks.forms ?? 0)} forms · ${esc(checks.images ?? 0)} images · ${esc(checks.images_without_alt ?? 0)} without alt text · ${esc(checks.insecure_resources?.length ?? 0)} insecure resources.</p></div>
+        </div>
+        ${evidence.text_excerpt ? `<details class="expert-more"><summary>Visible page text</summary><div class="expert-body"><p>${esc(evidence.text_excerpt)}</p></div></details>` : ""}`
+      : "";
+    const findingRows = findings.length
+      ? findings
+          .map(
+            (item) => `<div class="finding-item">
+              <div class="finding-top"><h3 class="finding-title">${esc(item.title || "Finding")}</h3>${findingSeverityBadge(item.severity)}</div>
+              ${item.detail ? `<p class="finding-detail">${esc(item.detail)}</p>` : ""}
+              ${item.recommendation ? `<p class="finding-detail"><b>Recommendation:</b> ${esc(item.recommendation)}</p>` : ""}
+              ${supporterChips(item.supporters, "Raised by")}
+            </div>`,
+          )
+          .join("")
+      : `<p class="finding-detail">No findings were merged.</p>`;
+    const testRows = tests.length
+      ? tests
+          .map(
+            (item) => `<li class="playbook-item">
+              <span class="playbook-num">${esc((item.category || "test").slice(0, 2).toUpperCase())}</span>
+              <div>
+                <div class="playbook-top"><p class="playbook-action">${esc(item.name || "Test")}</p><span class="priority priority-${esc(item.priority || "medium")}">${esc(cap(item.priority || "medium"))}</span></div>
+                <p class="playbook-rationale">${esc(item.how_to_test || "")}</p>
+                ${item.expected ? `<p class="playbook-rationale"><b>Healthy result:</b> ${esc(item.expected)}</p>` : ""}
+                ${supporterChips(item.supporters, "From")}
+              </div>
+            </li>`,
+          )
+          .join("")
+      : `<li class="playbook-item"><span class="playbook-num">—</span><p class="playbook-action">No safe tests were proposed.</p></li>`;
+    const improvementRows = improvements.length
+      ? improvements
+          .map(
+            (item) => `<div class="finding-item">
+              <div class="finding-top"><h3 class="finding-title">${esc(item.title || "Improvement")}</h3><span class="priority priority-${esc(item.priority || "medium")}">${esc(cap(item.priority || "medium"))}</span></div>
+              ${item.detail ? `<p class="finding-detail">${esc(item.detail)}</p>` : ""}
+              ${supporterChips(item.supporters, "From")}
+            </div>`,
+          )
+          .join("")
+      : `<p class="finding-detail">No improvement opportunities were recorded.</p>`;
+    const contributionCards = contributions
+      .map((item) => {
+        const review = item.review || {};
+        const badge = item.status === "error" ? `<span class="badge">Unavailable</span>` : `${modeBadge(item.mode || "demo")}${item.fallback ? `<span class="badge badge-fallback">${esc(item.provider || "Fallback")} fallback</span>` : ""}`;
+        const body = item.status === "ok" && review.summary
+          ? `<p class="expert-summary">${esc(review.summary)}</p>
+             <div class="expert-stats"><span><b>${esc((review.findings || []).length)}</b> findings</span><span><b>${esc((review.tests || []).length)}</b> tests</span><span><b>${esc((review.improvements || []).length)}</b> improvements</span></div>
+             ${item.note ? `<p class="expert-note">${esc(item.note)}</p>` : ""}
+             <details class="expert-more"><summary>Read this model's review</summary><div class="expert-body">
+               ${(review.findings || []).map((finding) => `<div><h4>${esc(finding.category)} · ${esc(finding.title)}</h4><p>${esc(finding.detail || "")}</p></div>`).join("")}
+               ${(review.caveats || []).length ? `<div><h4>Caveats</h4><ul class="caveat-list">${review.caveats.map((caveat) => `<li>${esc(caveat)}</li>`).join("")}</ul></div>` : ""}
+             </div></details>`
+          : `<div class="expert-error">${esc(item.error || "This model did not return a review.")}</div>`;
+        return `<article class="expert-card" style="${gemStyle(item)}">
+          <div class="expert-head">
+            <span class="expert-gem" aria-hidden="true">${providerGlyph(item)}</span>
+            <div><h3 class="expert-name">${esc(item.name)}</h3><div class="expert-role">${esc(item.role)}</div></div>
+            <div class="expert-head-badges">${badge}</div>
+          </div>
+          ${body}
+        </article>`;
+      })
+      .join("");
+    const caveatsHtml = (synthesis.caveats || []).length
+      ? `<details class="run-caveats"><summary>Assumptions &amp; caveats · ${synthesis.caveats.length}</summary><ul class="caveat-list">${synthesis.caveats.map((caveat) => `<li>${esc(caveat)}</li>`).join("")}</ul></details>`
+      : "";
+    $("#tester-run-detail").innerHTML = `
+      <div class="run-topline">
+        <a class="back-link" href="#/tester"><span aria-hidden="true">←</span> Tester</a>
+        <div class="badge-row">${modeBadge(mode)}<span class="badge">${esc(formatDateTime(run.created_at))}</span>${run.failed_count ? `<span class="badge">${esc(run.failed_count)} unavailable</span>` : ""}</div>
+      </div>
+      <header class="run-head">
+        <span class="eyebrow">Tester report · ${esc(target.kind_label || testerLabel(state.testerMeta.kinds, target.kind))} · ${esc(target.scope_label || testerLabel(state.testerMeta.scopes, target.scope))}</span>
+        <h1 class="run-verdict-title" id="tester-run-heading">${esc(target.title || "Review report")}</h1>
+        <div class="run-meta-row">
+          <span class="badge">${esc(stats.reviewers ?? 0)} reviewers</span>
+          <span class="badge">${esc(stats.findings ?? 0)} findings</span>
+          <span class="badge">${esc(stats.tests ?? 0)} safe tests</span>
+          <span class="badge">${esc(stats.improvements ?? 0)} improvements</span>
+        </div>
+      </header>
+      <div class="run-grid tester-run-grid">
+        <section class="panel fusion-panel" aria-label="Tester synthesis">
+          <div class="fusion-label"><span class="status-dot"></span><span>Council synthesis · passive and advisory</span></div>
+          <div class="coalition-first">${esc(synthesis.headline || "Review report")}</div>
+          <p class="run-narrative coalition-narrative">${esc(synthesis.narrative || "")}</p>
+          <div class="coalition-facts">
+            <span><b>${esc(stats.security ?? 0)}</b> security</span>
+            <span><b>${esc(stats.quality ?? 0)}</b> quality</span>
+            <span><b>${esc(stats.improvements ?? 0)}</b> improvements</span>
+            <span><b>${esc(stats.tests ?? 0)}</b> tests</span>
+          </div>
+        </section>
+        <aside class="panel">
+          <div class="panel-head"><div><span class="eyebrow">The target</span><h2>What the council reviewed</h2></div></div>
+          <p class="question-copy">${esc(target.description || "")}</p>
+          ${target.target ? `<p class="question-context"><b>Target</b>${esc(target.target)}</p>` : ""}
+          ${target.source ? `<details class="expert-more"><summary>Supplied source · ${esc(target.source.length)} chars</summary><div class="expert-body"><p>${esc(target.source)}</p></div></details>` : ""}
+        </aside>
+      </div>
+      <section class="panel tester-evidence" aria-label="Passive evidence">
+        <div class="panel-head"><div><span class="eyebrow">Evidence</span><h2>What was collected passively</h2></div><span class="badge">${evidence.fetched ? "Fetched" : "Not fetched"}</span></div>
+        <p class="tester-evidence-facts">${evidenceFacts}</p>
+        ${evidenceDetail}
+      </section>
+      <div class="run-grid">
+        <section class="panel" aria-label="Findings">
+          <div class="panel-head"><div><span class="eyebrow">Findings</span><h2>What the council sees</h2></div><span class="badge">${findings.length} merged</span></div>
+          <div class="finding-list">${findingRows}</div>
+        </section>
+        <section class="panel" aria-label="Safe test plan">
+          <div class="panel-head"><div><span class="eyebrow">Test plan</span><h2>Safe tests a human can run</h2></div><span class="badge">${tests.length} tests</span></div>
+          <ol class="playbook-list">${testRows}</ol>
+        </section>
+      </div>
+      <section class="panel" aria-label="Improvements">
+        <div class="panel-head"><div><span class="eyebrow">Improvements</span><h2>Opportunities worth pursuing</h2></div><span class="badge">${improvements.length} merged</span></div>
+        <div class="finding-list">${improvementRows}</div>
+      </section>
+      <section class="expert-section" aria-labelledby="tester-models-heading">
+        <div class="section-head">
+          <div><span class="eyebrow">Every model contributed</span><h2 id="tester-models-heading">${contributions.length} independent reviews</h2></div>
+          <p>Each card shows the review that model returned before the fusion core merged it. Nothing was discarded to make the report look unanimous.</p>
+        </div>
+        <div class="expert-grid">${contributionCards}</div>
+        ${caveatsHtml}
+      </section>
+      <div class="advisory-strip"><span class="status-dot"></span><span>${esc(target.title || "Review report")} · Tester record ${esc(run.id || "")}. Passive, advisory review only. Verify findings before changing production systems.</span></div>
+    `;
+  }
+
+  async function loadTesterRun(runId) {
+    state.testerRunLoading = true;
+    state.testerRun = null;
+    state.testerRunError = null;
+    $("#tester-run-detail").innerHTML = `<div class="loading-block">Merging the tester report…</div>`;
+    try {
+      const response = await api(`tester/runs/${encodeURIComponent(runId)}`);
+      if (state.route.name !== "testerRun" || state.route.id !== runId) return;
+      state.testerRunLoading = false;
+      state.testerRun = response.run;
+      renderTesterRun(response.run);
+      const target = response.run.target || {};
+      const eyebrow = $("#page-eyebrow");
+      const title = $("#page-title");
+      if (eyebrow) eyebrow.textContent = "Tester report";
+      if (title) title.textContent = clip(target.title || "Review report", 46);
+      document.title = `${target.title || "Review report"} — Infinity`;
+    } catch (error) {
+      if (state.route.name !== "testerRun" || state.route.id !== runId) return;
+      state.testerRunLoading = false;
+      state.testerRunError = error.message;
+      $("#tester-run-detail").innerHTML = `<div class="run-topline"><a class="back-link" href="#/tester"><span aria-hidden="true">←</span> Tester</a></div>${emptyState("Tester report unavailable", error.message || "The review could not be loaded.")}`;
     }
   }
 
@@ -1196,12 +1708,12 @@
         ? `<span class="badge">Unavailable</span>`
         : `${modeBadge(mode)}${expert.fallback ? `<span class="badge badge-fallback">${esc(expert.provider || "Fallback")} fallback</span>` : ""}`;
     const head = `<div class="expert-head">
-      <span class="expert-gem" style="${style}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <span class="expert-gem" aria-hidden="true">${providerGlyph(expert)}</span>
       <div><h3 class="expert-name">${esc(expert.name)}</h3><div class="expert-role">${esc(expert.role)}</div></div>
       <div class="expert-head-badges">${badges}</div>
     </div>`;
     if (expert.status === "error" || !expert.analysis) {
-      return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(expert.error || "This gem did not return an analysis.")}</div></article>`;
+      return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(expert.error || "This model did not return an analysis.")}</div></article>`;
     }
     const analysis = expert.analysis;
     const findings = analysis.findings || [];
@@ -1272,7 +1784,7 @@
     const weightRows = weights
       .map(
         (weight) => `<div class="weight-row" title="${esc(weight.reason || "")}">
-          <span class="weight-gem" style="${gemStyle(weight)}" aria-hidden="true"><span class="gem-facet"></span></span>
+          <span class="weight-gem" aria-hidden="true">${providerGlyph(weight)}</span>
           <div class="weight-main">
             <div class="weight-line"><span class="weight-name">${esc(weight.name)}</span><span class="weight-fit">${esc(weight.matched_capability_label || "")} · fit ${pct(weight.fit)}%</span></div>
             <span class="weight-track"><span class="weight-fill" style="width:${Math.max(2, pct(weight.weight))}%"></span></span>
@@ -1349,8 +1861,8 @@
             ${ring(confidence, "Confidence", "var(--accent)")}
             ${ring(consensus, "Consensus", "var(--accent-2)")}
             <div class="ring-copy">
-              <strong>${esc(fusion.aligned_count ?? "—")} of ${esc(fusion.analyst_count ?? "—")} gems behind this verdict</strong>
-              <p>Confidence is the weighted average of each gem's confidence, discounted when the council is split. Consensus is the routing weight that agrees on the verdict.${fusion.contested ? " This verdict is contested — read the dissent before acting." : ""}</p>
+              <strong>${esc(fusion.aligned_count ?? "—")} of ${esc(fusion.analyst_count ?? "—")} models behind this verdict</strong>
+              <p>Confidence is the weighted average of each model's confidence, discounted when the council is split. Consensus is the routing weight that agrees on the verdict.${fusion.contested ? " This verdict is contested — read the dissent before acting." : ""}</p>
             </div>
           </div>
         </section>
@@ -1371,7 +1883,7 @@
 
           <section class="panel" aria-label="Mixture weights">
             <div class="panel-head"><div><span class="eyebrow">Mixture weights</span><h2>Who carried the signal</h2></div></div>
-            <p class="panel-hint">All seven gems responded. These weights show influence on the fusion, not certainty. ${esc(routing.mixture || "")}</p>
+            <p class="panel-hint">All models responded. These weights show influence on the fusion, not certainty. ${esc(routing.mixture || "")}</p>
             <div class="weight-list">${weightRows}</div>
           </section>
         </aside>
@@ -1390,13 +1902,13 @@
       </div>
 
       <section class="panel disagreement-panel" aria-label="Disagreements">
-        <div class="panel-head"><div><span class="eyebrow">Dissent, preserved</span><h2>Where the gems disagree</h2></div><span class="badge">${disagreements.length ? `${disagreements.length} dissenting` : "Unanimous"}</span></div>
+        <div class="panel-head"><div><span class="eyebrow">Dissent, preserved</span><h2>Where the models disagree</h2></div><span class="badge">${disagreements.length ? `${disagreements.length} dissenting` : "Unanimous"}</span></div>
         ${disagreementHtml}
       </section>
 
       <section class="expert-section" aria-labelledby="experts-heading">
         <div class="section-head">
-          <div><span class="eyebrow">The seven reads</span><h2 id="experts-heading">Every gem, in its own words</h2></div>
+          <div><span class="eyebrow">Every read</span><h2 id="experts-heading">Every model, in its own words</h2></div>
           <p>Expand a card for the full reasoning, individual findings, action recommendations, and caveats. Dissent is a feature, not a bug.</p>
         </div>
         <div class="expert-grid">${experts.map((expert) => renderExpert(expert, fusion)).join("")}</div>
@@ -1422,7 +1934,7 @@
       const title = $("#page-title");
       if (eyebrow) eyebrow.textContent = "Council verdict";
       if (title) title.textContent = response.run.fusion?.verdict_label || "Verdict";
-      document.title = `${response.run.fusion?.verdict_label || "Verdict"} — Gems of Destiny`;
+      document.title = `${response.run.fusion?.verdict_label || "Verdict"} — Infinity`;
     } catch (error) {
       if (state.route.name !== "run" || state.route.id !== runId) return;
       state.runLoading = false;
@@ -1444,10 +1956,10 @@
     const usable = (contributions || []).filter((item) => item.offer_status === "ok");
     const members = usable
       .map(
-        (item) => `<span class="coalition-member" style="${gemStyle(item)}" title="${esc(item.role)}"><span class="mini-gem" aria-hidden="true"><span class="gem-facet"></span></span><span>${esc(item.name)}</span></span>`,
+        (item) => `<span class="coalition-member" style="${gemStyle(item)}" title="${esc(item.role)}"><span class="mini-gem">${providerGlyph(item)}</span><span>${esc(item.name)}</span></span>`,
       )
       .join("");
-    return `<div class="coalition-band" aria-label="Seven contributors, one shared plan">
+    return `<div class="coalition-band" aria-label="Every contributor, one shared plan">
       <div class="coalition-members">${members}</div>
       <span class="coalition-band-arrow" aria-hidden="true">→</span>
       <div class="coalition-target"><span>One shared plan</span><strong>${esc(stats.steps ?? 0)} moves · ${esc(stats.round2_contributions ?? 0)} second-round additions</strong></div>
@@ -1473,12 +1985,12 @@
         ? `<span class="badge badge-fallback">${esc(offerFallback ? offerProvider : integrationProvider)} fallback</span>`
         : "";
     const head = `<div class="expert-head">
-      <span class="expert-gem" style="${style}" aria-hidden="true"><span class="gem-facet"></span></span>
+      <span class="expert-gem" aria-hidden="true">${providerGlyph(contribution)}</span>
       <div><h3 class="expert-name">${esc(contribution.name)}</h3><div class="expert-role">${esc(contribution.role)}</div></div>
       <div class="expert-head-badges">${offerBadge}${integrationBadge}${fallbackBadge}</div>
     </div>`;
     if (contribution.offer_status !== "ok" || !offer) {
-      return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(contribution.offer_error || "This gem did not return a round-one offer.")}</div></article>`;
+      return `<article class="expert-card" style="${style}">${head}<div class="expert-error">${esc(contribution.offer_error || "This model did not return a round-one offer.")}</div></article>`;
     }
 
     const insights = offer.insights || [];
@@ -1516,7 +2028,7 @@
           <p>${esc(integration.contribution || "")}</p>
           ${buildsOn.length ? `<div class="build-on-row">${buildsOn.map((item) => `<span class="build-on-chip"><b>${esc(item.gem || "Council")}</b>${esc(item.idea || "")}</span>`).join("")}</div>` : ""}
         </div>`
-      : `<p class="expert-note">Round two was unavailable: ${esc(contribution.integration_error || "this gem did not return a second-round contribution.")}</p>`;
+      : `<p class="expert-note">Round two was unavailable: ${esc(contribution.integration_error || "this model did not return a second-round contribution.")}</p>`;
 
     return `<article class="expert-card coalition-contribution" style="${style}">
       ${head}
@@ -1594,7 +2106,7 @@
           .map(
             (item) => `<div class="build-row">
               <div class="build-pair">
-                <span class="build-gem" style="${gemStyle(item.from)}">${miniGem(item.from)}${esc(item.from?.name || "Gem")}</span>
+                <span class="build-gem" style="${gemStyle(item.from)}">${miniGem(item.from)}${esc(item.from?.name || "Model")}</span>
                 <span class="build-link" aria-hidden="true">→</span>
                 <span class="build-gem" style="${gemStyle(item.to)}">${miniGem(item.to)}${esc(item.to?.name || "Council")}</span>
               </div>
@@ -1602,7 +2114,7 @@
             </div>`,
           )
           .join("")}</div>`
-      : `<p class="finding-detail">The coalition did not record explicit cross-gem builds.</p>`;
+      : `<p class="finding-detail">The coalition did not record explicit cross-model builds.</p>`;
 
     const pointRows = (items, label = "From") =>
       items.length
@@ -1651,7 +2163,7 @@
             <span><b>${esc(stats.contributors ?? 7)}</b> contributors</span>
             <span><b>2</b> rounds</span>
             <span><b>${esc(stats.steps ?? 0)}</b> connected moves</span>
-            <span><b>${esc(builds.length)}</b> cross-gem builds</span>
+            <span><b>${esc(builds.length)}</b> cross-model builds</span>
           </div>
         </section>
 
@@ -1676,8 +2188,8 @@
       </div>
 
       <div class="run-grid">
-        <section class="panel" aria-label="How the gems build on each other">
-          <div class="panel-head"><div><span class="eyebrow">Cross-pollination</span><h2>How the gems build on each other</h2></div><span class="badge">${builds.length} connections</span></div>
+        <section class="panel" aria-label="How the models build on each other">
+          <div class="panel-head"><div><span class="eyebrow">Cross-pollination</span><h2>How the models build on each other</h2></div><span class="badge">${builds.length} connections</span></div>
           ${buildRows}
         </section>
         <section class="panel" aria-label="Round-two refinements">
@@ -1706,8 +2218,8 @@
 
       <section class="expert-section" aria-labelledby="contributors-heading">
         <div class="section-head">
-          <div><span class="eyebrow">Every gem contributed</span><h2 id="contributors-heading">Seven offers, then one shared plan</h2></div>
-          <p>Each card shows the gem's independent offer, the contribution it made after reading the whole council, and the full reasoning behind both. Nothing was discarded to produce a winner.</p>
+          <div><span class="eyebrow">Every model contributed</span><h2 id="contributors-heading">Every offer, then one shared plan</h2></div>
+          <p>Each card shows the model's independent offer, the contribution it made after reading the whole council, and the full reasoning behind both. Nothing was discarded to produce a winner.</p>
         </div>
         <div class="expert-grid">${contributionCards}</div>
         ${caveatsHtml}
@@ -1733,7 +2245,7 @@
       const title = $("#page-title");
       if (eyebrow) eyebrow.textContent = "Coalition plan";
       if (title) title.textContent = clip(topic.title || "Coalition plan", 46);
-      document.title = `${topic.title || "Coalition plan"} — Gems of Destiny`;
+      document.title = `${topic.title || "Coalition plan"} — Infinity`;
     } catch (error) {
       if (state.route.name !== "deliberation" || state.route.id !== runId) return;
       state.deliberationRunLoading = false;
@@ -1782,6 +2294,23 @@
       }
       return;
     }
+    if (action === "load-tester-sample") {
+      const index = Number(target.dataset.sampleIndex);
+      const sample = (state.testerMeta.samples || [])[index];
+      if (!sample) return;
+      if (state.route.name === "tester" && state.route.id) {
+        state.testerDraft = sample;
+        toast(`Loaded “${sample.label}” into a new target.`);
+        window.location.hash = "#/tester";
+        return;
+      }
+      const form = $("#tester-form");
+      if (form) {
+        fillTesterSample(form, sample);
+        toast(`Loaded “${sample.label}” into the form.`);
+      }
+      return;
+    }
     if (action === "filter-incidents") {
       state.incidentFilter = target.dataset.filter || "all";
       renderIncidents();
@@ -1809,6 +2338,11 @@
     if (event.target instanceof HTMLFormElement && event.target.id === "deliberate-form") {
       event.preventDefault();
       submitDeliberation(event.target);
+      return;
+    }
+    if (event.target instanceof HTMLFormElement && event.target.id === "tester-form") {
+      event.preventDefault();
+      submitTester(event.target);
     }
   });
 

@@ -763,7 +763,7 @@ def _primary_detail(scenario: dict[str, Any], lens: str) -> str:
 
 
 def demo_analysis(incident: dict[str, Any], gem: Gem, weight: float) -> dict[str, Any]:
-    """Return one gem's structured opinion in drill mode."""
+    """Return one model's structured opinion in drill mode."""
     scenario = scenario_for(str(incident.get("kind", "other")))
     dissent = scenario.get("dissent", {}).get(gem.id)
     top_label = scenario["verdict_label"]
@@ -848,9 +848,11 @@ def scenario_label(kind: str) -> str:
     return KINDS.get(kind, KINDS["other"])["label"]
 
 
-def all_gems_demo(incident: dict[str, Any], weights: dict[str, float]) -> dict[str, dict[str, Any]]:
+def all_models_demo(incident: dict[str, Any], weights: dict[str, float]) -> dict[str, dict[str, Any]]:
     return {
         gem_id: demo_analysis(incident, GEMS_BY_ID[gem_id], weights.get(gem_id, 0.0))
         for gem_id in GEMS_BY_ID
     }
 
+
+all_gems_demo = all_models_demo

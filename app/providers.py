@@ -38,7 +38,7 @@ class ProviderError(RuntimeError):
     """A live model call failed or returned something the council cannot use."""
 
 
-SYSTEM_PROMPT = """You are {name}, the {role} gem in "Gems of Destiny", a defensive security council that combines several frontier AI models.
+SYSTEM_PROMPT = """You are {name}, the {role} expert in "Infinity", a defensive security council that combines several frontier AI models.
 
 Your permanent lens: {specialty}.
 Your job in this council: {tagline}

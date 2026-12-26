@@ -106,7 +106,7 @@ def test_convene_open_council_in_drill_mode(client: TestClient):
         "Define the outcome, compare real options, and test the riskiest bet first"
     )
     assert "built from 7 offers" in synthesis["narrative"]
-    assert "Diamond sharpens" in synthesis["narrative"]
+    assert "GPT sharpens" in synthesis["narrative"]
     assert synthesis["caveats"][0] == DRILL_CAVEAT
 
     after = client.get(f"/api/deliberations/{topic['id']}").json()
@@ -131,7 +131,7 @@ def test_convene_open_council_in_drill_mode(client: TestClient):
 def test_live_only_without_keys_fails_cleanly(client: TestClient):
     response = client.post("/api/deliberations/topic_language/convene", json={"mode": "live"})
     assert response.status_code == 502
-    assert "No gem produced a usable offer" in response.json()["detail"]
+    assert "No model produced a usable offer" in response.json()["detail"]
     assert client.get("/api/deliberations/topic_language").json()["deliberation"]["status"] == "open"
 
 
@@ -167,7 +167,7 @@ def test_integration_normalization_accepts_named_builds_and_fallbacks():
     result = normalize_integration(
         {
             "builds_on": [
-                {"gem": "Ruby", "idea": "Start with a small slice."},
+                {"gem": "DeepSeek", "idea": "Start with a small slice."},
                 "Name the owner",
             ],
             "refinements": ["Add a review date"],
@@ -176,7 +176,7 @@ def test_integration_normalization_accepts_named_builds_and_fallbacks():
         }
     )
     assert result["contribution"] == "Add a review date"
-    assert result["builds_on"][0] == {"gem": "Ruby", "idea": "Start with a small slice."}
+    assert result["builds_on"][0] == {"gem": "DeepSeek", "idea": "Start with a small slice."}
     assert result["builds_on"][1]["idea"] == "Name the owner"
     assert result["safeguards"] == ["Keep a manual fallback"]
     assert result["open_questions"] == ["Who owns the risk?"]
@@ -197,7 +197,7 @@ def test_prompts_frame_the_council_as_a_coalition_and_question_as_data():
     offers = [
         {
             "gem_id": gem.id,
-            "name": "Ruby",
+            "name": "DeepSeek",
             "role": "Builder & Technical Architect",
             "status": "ok",
             "offer": demo_offer(gem, topic),
@@ -205,7 +205,7 @@ def test_prompts_frame_the_council_as_a_coalition_and_question_as_data():
     ]
     digest = build_coalition_digest(topic, offers)
     assert digest.startswith("COALITION DIGEST — ROUND ONE")
-    assert "Ruby (Builder & Technical Architect)" in digest
+    assert "DeepSeek (Builder & Technical Architect)" in digest
     assert TOPIC_PAYLOAD["title"] in digest
     _, round_two_user = build_integration_messages(gem, topic, digest)
     assert "<coalition_digest>" in round_two_user
@@ -241,7 +241,7 @@ def _contribution(gem_id: str, step: str, refinement: str) -> dict:
         "integration_status": "ok",
         "integration": {
             "contribution": "I add this",
-            "builds_on": [{"gem": "Diamond", "idea": "Build on the frame"}],
+            "builds_on": [{"gem": "GPT", "idea": "Build on the frame"}],
             "refinements": [refinement],
             "safeguards": ["Keep it reversible"],
             "open_questions": ["What next?"],
@@ -265,7 +265,7 @@ def test_synthesis_merges_shared_moves_without_declaring_a_winner():
     assert len(result["steps"]) == 1
     step = result["steps"][0]
     assert step["support_count"] == 2
-    assert {supporter["name"] for supporter in step["supporters"]} == {"Diamond", "Ruby"}
+    assert {supporter["name"] for supporter in step["supporters"]} == {"GPT", "DeepSeek"}
     assert len(result["insights"]) == 1
     assert result["insights"][0]["support_count"] == 2
     assert len(result["refinements"]) == 1
@@ -289,7 +289,7 @@ OFFER_JSON = {
 
 INTEGRATION_JSON = {
     "contribution": "A live second-round addition",
-    "builds_on": [{"gem": "Sapphire", "idea": "The live offer builds on Sapphire"}],
+    "builds_on": [{"gem": "Claude", "idea": "The live offer builds on Claude"}],
     "refinements": ["Live refinement"],
     "safeguards": ["Live safeguard"],
     "open_questions": ["Live open question"],
@@ -320,7 +320,7 @@ def test_auto_mode_hybridises_both_rounds_for_configured_gems(client: TestClient
     assert run["failed_count"] == 0
     assert [call["round"] for call in calls] == [1, 2]
     assert all(call["gem_id"] == "diamond" for call in calls)
-    assert "Sapphire" in calls[1]["user"]
+    assert "Claude" in calls[1]["user"]
 
     diamond = next(item for item in run["contributions"] if item["gem_id"] == "diamond")
     assert diamond["offer_mode"] == "live"

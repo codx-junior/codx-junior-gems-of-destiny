@@ -1,8 +1,8 @@
 """Deterministic, offline drill content for open-council topics.
 
 The drill engine cannot know the user's real situation, so it offers method:
-each gem contributes the strongest move from its coalition lens, then a second
-round shows how the gems build on each other's thinking. Every offer carries a
+each model contributes the strongest move from its coalition lens, then a second
+round shows how the models build on each other's thinking. Every offer carries a
 drill-mode caveat. Live models receive the real question and are expected to
 replace this scaffolding with substantive analysis.
 """
@@ -526,14 +526,14 @@ OFFER_BUILDERS = {
 INTEGRATIONS: dict[str, dict[str, Any]] = {
     "diamond": {
         "contribution": (
-            "After reading the whole council, I would change our sequence: run Ruby's smallest real "
-            "test before any large commitment, and use Topaz's two-week checkpoint as the moment to "
-            "revisit the goal. I would also make Opal's map of affected people part of the decision "
+            "After reading the whole council, I would change our sequence: run DeepSeek's smallest real "
+            "test before any large commitment, and use Mistral's two-week checkpoint as the moment to "
+            "revisit the goal. I would also make Llama's map of affected people part of the decision "
             "criteria, not a separate consultation."
         ),
         "builds_on": [
-            {"gem": "Ruby", "idea": "The smallest end-to-end test should come before the full plan."},
-            {"gem": "Topaz", "idea": "A fixed checkpoint keeps the first move honest."},
+            {"gem": "DeepSeek", "idea": "The smallest end-to-end test should come before the full plan."},
+            {"gem": "Mistral", "idea": "A fixed checkpoint keeps the first move honest."},
         ],
         "refinements": [
             "Reduce the first move to one testable outcome.",
@@ -548,13 +548,13 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "sapphire": {
         "contribution": (
-            "I would anchor the plan in Ruby's smallest slice and Topaz's review date. The slice gets "
+            "I would anchor the plan in DeepSeek's smallest slice and Mistral's review date. The slice gets "
             "a stop rule and a rollback, and the review is where we challenge the riskiest assumption "
             "rather than merely reporting progress."
         ),
         "builds_on": [
-            {"gem": "Ruby", "idea": "A small real slice is the cheapest way to see whether the idea works."},
-            {"gem": "Topaz", "idea": "A dated review creates a natural decision point."},
+            {"gem": "DeepSeek", "idea": "A small real slice is the cheapest way to see whether the idea works."},
+            {"gem": "Mistral", "idea": "A dated review creates a natural decision point."},
         ],
         "refinements": [
             "Make the riskiest assumption the first thing the slice tests.",
@@ -569,14 +569,14 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "emerald": {
         "contribution": (
-            "Diamond's success criteria need an evidence plan. I would turn each criterion into a "
-            "question we can actually answer and check Amethyst's strongest counterexample before the "
+            "GPT's success criteria need an evidence plan. I would turn each criterion into a "
+            "question we can actually answer and check Grok's strongest counterexample before the "
             "council commits. If the evidence is thin, say so rather than filling the gap with "
             "confident language."
         ),
         "builds_on": [
-            {"gem": "Diamond", "idea": "The success criteria are the right starting point."},
-            {"gem": "Amethyst", "idea": "The strongest counterexample deserves a fair test."},
+            {"gem": "GPT", "idea": "The success criteria are the right starting point."},
+            {"gem": "Grok", "idea": "The strongest counterexample deserves a fair test."},
         ],
         "refinements": [
             "Attach one concrete evidence question to each success criterion.",
@@ -592,13 +592,13 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "ruby": {
         "contribution": (
-            "Sapphire's riskiest assumption becomes the first slice, and Topaz's checkpoint becomes "
+            "Claude's riskiest assumption becomes the first slice, and Mistral's checkpoint becomes "
             "its acceptance test. I would keep the first build deliberately small and boring: enough "
             "to create real feedback, not a prototype that needs a team to maintain."
         ),
         "builds_on": [
-            {"gem": "Sapphire", "idea": "The riskiest assumption should be tested first."},
-            {"gem": "Topaz", "idea": "A review point turns the test into a real decision."},
+            {"gem": "Claude", "idea": "The riskiest assumption should be tested first."},
+            {"gem": "Mistral", "idea": "A review point turns the test into a real decision."},
         ],
         "refinements": [
             "Make the smallest slice test the assumption that would change the decision.",
@@ -613,13 +613,13 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "topaz": {
         "contribution": (
-            "Diamond's success criteria become the milestones, and Opal's affected-people map becomes "
+            "GPT's success criteria become the milestones, and Llama's affected-people map becomes "
             "a gate in the sequence rather than a separate workshop. I would keep round one to three "
             "owned steps and put the review on the calendar now."
         ),
         "builds_on": [
-            {"gem": "Diamond", "idea": "Success criteria should become milestones."},
-            {"gem": "Opal", "idea": "Affected people belong in the delivery path, not in a side conversation."},
+            {"gem": "GPT", "idea": "Success criteria should become milestones."},
+            {"gem": "Llama", "idea": "Affected people belong in the delivery path, not in a side conversation."},
         ],
         "refinements": [
             "Limit the first phase to three owned steps.",
@@ -634,13 +634,13 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "amethyst": {
         "contribution": (
-            "I would add tripwires to Topaz's sequence and make sure Ruby's smallest test can fail "
+            "I would add tripwires to Mistral's sequence and make sure DeepSeek's smallest test can fail "
             "cheaply. Then I would ask what would make the opposite choice the smarter bet and write "
             "that down before the team falls in love with this plan."
         ),
         "builds_on": [
-            {"gem": "Topaz", "idea": "A short sequence needs pre-agreed tripwires."},
-            {"gem": "Ruby", "idea": "The first test must be cheap enough to fail."},
+            {"gem": "Mistral", "idea": "A short sequence needs pre-agreed tripwires."},
+            {"gem": "DeepSeek", "idea": "The first test must be cheap enough to fail."},
         ],
         "refinements": [
             "Define tripwires that trigger a pause or re-plan.",
@@ -656,13 +656,13 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
     },
     "opal": {
         "contribution": (
-            "The decision record Diamond asks for should show who was consulted and what changed as a "
-            "result. Topaz's review point is the natural place to check whether trust is holding, "
+            "The decision record GPT asks for should show who was consulted and what changed as a "
+            "result. Mistral's review point is the natural place to check whether trust is holding, "
             "not just whether the numbers moved."
         ),
         "builds_on": [
-            {"gem": "Diamond", "idea": "A decision record should show the reasoning and who shaped it."},
-            {"gem": "Topaz", "idea": "The review is a chance to check trust, not only output."},
+            {"gem": "GPT", "idea": "A decision record should show the reasoning and who shaped it."},
+            {"gem": "Mistral", "idea": "The review is a chance to check trust, not only output."},
         ],
         "refinements": [
             "Name who was consulted in the decision record.",
@@ -680,7 +680,7 @@ INTEGRATIONS: dict[str, dict[str, Any]] = {
 
 
 def demo_offer(gem, deliberation: dict[str, Any]) -> dict[str, Any]:
-    """Build one drill-mode round-one offer for a gem."""
+    """Build one drill-mode round-one offer for a model."""
     builder = OFFER_BUILDERS[gem.id]
     raw = builder(deliberation.get("title", "this question"))
     caveats = [DRILL_CAVEAT, *raw.pop("extra_caveats", [])]
@@ -688,7 +688,7 @@ def demo_offer(gem, deliberation: dict[str, Any]) -> dict[str, Any]:
 
 
 def demo_integration(gem) -> dict[str, Any]:
-    """Build one drill-mode round-two contribution for a gem."""
+    """Build one drill-mode round-two contribution for a model."""
     return {
         key: value[:] if isinstance(value, list) else value
         for key, value in INTEGRATIONS[gem.id].items()
